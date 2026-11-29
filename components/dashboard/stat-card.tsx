@@ -30,7 +30,9 @@ export default function StatCard({ icon: Icon, iconClass, label, value, unit, tr
       <p className="text-xs text-gray-500">{label}</p>
       <p className="text-2xl font-bold text-forest">
         {value}
-        {unit && <span className="ml-1 text-xs font-normal text-gray-500">{unit}</span>}
+        {unit && value !== "-" && (
+          <span className="ml-1 text-xs font-normal text-gray-500">{unit}</span>
+        )}
       </p>
       {progress !== undefined && (
         <div className="mt-3 h-1.5 w-full rounded-full bg-gray-200">

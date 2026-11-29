@@ -1,32 +1,33 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import Segmented from "@/components/ui/segmented";
-import { NASABAH_BARU } from "@/lib/dummy-data";
-
-type Year = "2023" | "2024";
+import { dashboardService } from "@/services/dashboard.service";
 
 export default function NasabahBaruChart() {
-  const [year, setYear] = useState<Year>("2024");
+  const [data, setData] = useState<{ bulan: string; jumlah: number }[]>([]);
+
+  useEffect(() => {
+    dashboardService.getNasabahTrend().then(({ data: result }) => {
+      const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      setData(result.data.map((jumlah, index) => ({ bulan: months[index], jumlah })));
+    }).catch(() => setData([]));
+  }, []);
 
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-forest">Statistik Nasabah Baru</h3>
-        <Segmented options={["2023", "2024"]} value={year} onChange={setYear} />
-      </div>
-      <div className="h-64">
+    <section className="rounded-2xl bg-white p-5 shadow-sm">
+      <h2 className="text-base font-semibold">Statistik Nasabah Baru</h2>
+      <div className="h-[240px] pt-4">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={NASABAH_BARU[year]} margin={{ left: -20, right: 8, top: 8 }}>
-            <CartesianGrid stroke="#eee" vertical={false} />
-            <XAxis dataKey="label" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(v) => [`${v} orang`, "Nasabah baru"]} cursor={{ fill: "#f3f4f6" }} />
-            <Bar dataKey="jumlah" fill="#3fa58a" radius={[3, 3, 0, 0]} />
+          <BarChart data={data}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+            <XAxis dataKey="bulan" tick={{ fontSize: 10 }} />
+            <YAxis allowDecimals={false} tick={{ fontSize: 10 }} />
+            <Tooltip formatter={(value) => [value, "Nasabah baru"]} />
+            <Bar dataKey="jumlah" fill="#2563EB" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </section>
   );
 }

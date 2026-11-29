@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Lock, Mail } from "lucide-react";
 import { AuthCard, inputClass } from "./auth-card";
+import { authService } from "@/services/auth.service";
+import { ApiError } from "@/lib/api";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -20,12 +22,17 @@ export default function LoginForm() {
     setError(null);
     setLoading(true);
     try {
-      // TODO: ganti dengan pemanggilan API (services/auth.service.ts)
-      // await authService.login({ email, password, remember });
-      router.push("/dashboard");
-    } catch {
-      setError("Email atau password salah. Periksa kembali dan coba lagi.");
-    } finally {
+      await authService.login({ email, password, remember });
+      router.replace("/dashboard");
+      router.refresh();
+      // loading sengaja tidak di-reset, tombol tetap "Memproses..." sampai pindah halaman
+    } catch (err) {
+      if (err instanceof ApiError) {
+        // pesan dari server, mis. "Email atau password salah" atau "Akun dinonaktifkan"
+        setError(err.errors ? Object.values(err.errors)[0] : err.message);
+      } else {
+        setError("Terjadi kesalahan. Coba lagi.");
+      }
       setLoading(false);
     }
   }
@@ -110,13 +117,6 @@ export default function LoginForm() {
           {!loading && <ArrowRight size={14} />}
         </button>
       </form>
-
-      <p className="mt-5 text-center text-xs text-forest/80">
-        Belum punya akun?{" "}
-        <Link href="/register" className="font-semibold text-brand hover:underline">
-          Daftar di sini
-        </Link>
-      </p>
     </AuthCard>
   );
 }

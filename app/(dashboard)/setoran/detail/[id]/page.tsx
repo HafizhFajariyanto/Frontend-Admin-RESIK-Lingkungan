@@ -1,45 +1,140 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ChevronLeft,
   Printer,
   Edit3,
   ChevronRight,
-  FileText,
   CheckCircle2,
   Clock,
   AlertCircle,
+  Image as ImageIcon,
 } from "lucide-react";
 
+import Avatar from "@/components/ui/avatar";
 import {
   ModalVerifikasi,
   ModalTolak,
 } from "@/components/features/setoran/modal-setoran";
+import { api } from "@/lib/api";
+import {
+  fotoNasabahUrl,
+  formatBerat,
+  formatPoin,
+  formatRupiah,
+  formatTanggal,
+} from "@/lib/utils";
+
+type Item = {
+  id: number;
+  jenis: string;
+  berat: number | string;
+  harga_per_kg: number | string;
+  poin_per_kg: number;
+  subtotal: number | string;
+  poin: number;
+};
+
+type Detail = {
+  id: number;
+  kode: string;
+  status: "verifikasi" | "berhasil" | "ditolak";
+  total_berat: number | string;
+  total_nilai: number | string;
+  total_poin: number;
+  created_at: string;
+  diverifikasi_at: string | null;
+  bukti_timbangan: string | null;
+  catatan: string | null;
+  alasan_tolak: string | null;
+  nasabah_id: number;
+  nasabah: string;
+  nasabah_kode: string;
+  nasabah_foto: string | null;
+  nasabah_telepon: string;
+  items: Item[];
+};
 
 export default function DetailSetoranPage() {
   const params = useParams();
-  const idSetoran = (params.id as string) || "STR-9922";
+  const router = useRouter();
+  
+  // Ambil hanya angka murni dari parameter URL (misal: "STR-0001" atau "1" menjadi "1")
+  const rawId = params.id as string;
+  const idParam = rawId ? rawId.replace(/[^0-9]/g, "") : "";
 
-  const [statusSetoran, setStatusSetoran] = useState<
-    "VERIFIKASI" | "BERHASIL" | "DITOLAK"
-  >("VERIFIKASI");
+  const [data, setData] = useState<Detail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [isVerifikasiOpen, setIsVerifikasiOpen] = useState(false);
   const [isTolakOpen, setIsTolakOpen] = useState(false);
-  const [alasanPenolakan, setAlasanPenolakan] = useState("");
 
-  const handleVerifikasiSuccess = () => {
-    setStatusSetoran("BERHASIL");
+  const load = useCallback(async () => {
+    if (!idParam) return;
+    try {
+      const res = await api<Detail>(`/setoran/${idParam}`);
+      setData(res.data);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, [idParam]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const handleVerifikasiSuccess = async () => {
+    setError("");
+    try {
+      await api(`/setoran/${idParam}/setujui`, { method: "PATCH" });
+      router.refresh(); 
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
     setIsVerifikasiOpen(false);
   };
 
-  const handleTolakSuccess = (alasan: string) => {
-    setStatusSetoran("DITOLAK");
-    setAlasanPenolakan(alasan);
+  const handleTolakSuccess = async (alasan: string) => {
+    setError("");
+    try {
+      await api(`/setoran/${idParam}/tolak`, {
+        method: "PATCH",
+        body: { alasan },
+      });
+      router.refresh(); 
+      await load();
+    } catch (e) {
+      setError((e as Error).message);
+    }
     setIsTolakOpen(false);
   };
+
+  if (loading) {
+    return <p className="p-6 text-sm text-gray-500">Memuat data...</p>;
+  }
+  if (!data) {
+    return (
+      <div className="p-6 space-y-2">
+        <p className="text-sm text-red-600">{error || "Setoran tidak ditemukan"}</p>
+        <Link href="/setoran" className="text-sm text-emerald-800 underline">
+          Kembali
+        </Link>
+      </div>
+    );
+  }
+
+  const idSetoran = data.kode;
+  const statusSetoran = data.status.toUpperCase() as
+    | "VERIFIKASI"
+    | "BERHASIL"
+    | "DITOLAK";
+  const alasanPenolakan = data.alasan_tolak ?? "";
 
   return (
     <div className="space-y-6 pb-12 text-gray-800">
@@ -83,7 +178,7 @@ export default function DetailSetoranPage() {
                 )}
               </div>
               <p className="text-xs text-gray-500 mt-0.5">
-                Dibuat 24 Okt 2023, 11:30
+                Dibuat - {formatTanggal(data.created_at, true)}
               </p>
             </div>
           </div>
@@ -103,7 +198,7 @@ export default function DetailSetoranPage() {
           {statusSetoran === "VERIFIKASI" && (
             <>
               <Link
-                href={`/setoran/edit/${idSetoran}`}
+                href={`/setoran/edit/${data.id}`}
                 className="px-3.5 py-2 bg-white border border-gray-200 hover:bg-gray-50 rounded-xl text-xs font-semibold text-gray-700 flex items-center gap-1.5 shadow-sm"
               >
                 <Edit3 className="w-4 h-4 text-gray-600" />
@@ -131,12 +226,18 @@ export default function DetailSetoranPage() {
         </div>
       </div>
 
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-3 text-xs text-red-700">
+          {error}
+        </div>
+      )}
+
       {statusSetoran === "DITOLAK" && (
         <div className="bg-red-50 border border-red-200 rounded-2xl p-4 text-xs text-red-900 space-y-1">
           <h4 className="font-bold text-red-700">Setoran Ini Telah Ditolak</h4>
           <p className="text-gray-700">
             <span className="font-semibold">Alasan Penolakan:</span>{" "}
-            {alasanPenolakan || "Sampah tidak sesuai ketentuan."}
+            {alasanPenolakan || "-"}
           </p>
         </div>
       )}
@@ -152,26 +253,24 @@ export default function DetailSetoranPage() {
             </h3>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
-                <div className="w-14 h-14 rounded-full overflow-hidden bg-gray-100 shrink-0">
-                  <img
-                    src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
-                    alt="Budi Santoso"
-                    className="w-full h-full object-cover"
-                  />
-                </div>
+                <Avatar
+                  name={data.nasabah}
+                  src={fotoNasabahUrl(data.nasabah_foto)}
+                  size={56}
+                />
                 <div>
                   <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
                     NAMA LENGKAP
                   </span>
                   <h4 className="text-base font-bold text-gray-900">
-                    Budi Santoso
+                    {data.nasabah}
                   </h4>
                   <div className="mt-1 space-y-0.5 text-xs text-gray-500">
                     <p>
                       <span className="font-medium text-gray-400">
                         NOMOR TELEPON:
                       </span>{" "}
-                      0812 3456 7890
+                      {data.nasabah_telepon}
                     </p>
                   </div>
                 </div>
@@ -179,7 +278,7 @@ export default function DetailSetoranPage() {
 
               <div className="flex flex-col sm:items-end justify-between space-y-2">
                 <Link
-                  href="/nasabah/NSB-0512"
+                  href={`/nasabah/detail/${data.nasabah_id}`}
                   className="px-3 py-1.5 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 rounded-lg text-xs font-semibold self-start sm:self-auto transition-colors"
                 >
                   Lihat Profil
@@ -188,9 +287,8 @@ export default function DetailSetoranPage() {
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                     ID NASABAH
                   </p>
-                  <p className="font-bold text-emerald-700">NSB-0512</p>
-                  <p className="text-[11px] text-gray-500 mt-0.5">
-                    Jl. Mawar No. 12, Jakarta Selatan
+                  <p className="font-bold text-emerald-700">
+                    {data.nasabah_kode}
                   </p>
                 </div>
               </div>
@@ -211,56 +309,32 @@ export default function DetailSetoranPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50">
-                  <tr>
-                    <td className="py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
-                          <FileText className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <p className="font-bold text-gray-900">Plastik PET</p>
-                          <p className="text-[10px] text-gray-400">
-                            Kategori Plastik
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 text-center font-bold text-gray-800">
-                      3.2 kg
-                    </td>
-                    <td className="py-3.5 text-center text-gray-500">
-                      Rp 3.000
-                    </td>
-                    <td className="py-3.5 text-right font-bold text-emerald-700">
-                      320 pts
-                    </td>
-                  </tr>
-                  <tr>
-                    <td className="py-3.5">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
-                          <FileText className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <p className="font-bold text-gray-900">
-                            Kertas Karton
-                          </p>
-                          <p className="text-[10px] text-gray-400">
-                            Kategori Kertas
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 text-center font-bold text-gray-800">
-                      2.0 kg
-                    </td>
-                    <td className="py-3.5 text-center text-gray-500">
-                      Rp 2.000
-                    </td>
-                    <td className="py-3.5 text-right font-bold text-emerald-700">
-                      200 pts
-                    </td>
-                  </tr>
+                  {data.items.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={4}
+                        className="py-6 text-center text-gray-400 italic"
+                      >
+                        Data rincian sampah belum tersedia.
+                      </td>
+                    </tr>
+                  )}
+                  {data.items.map((i) => (
+                    <tr key={i.id}>
+                      <td className="py-3 font-semibold text-gray-900">
+                        {i.jenis}
+                      </td>
+                      <td className="py-3 text-center font-semibold text-gray-800">
+                        {formatBerat(i.berat)}
+                      </td>
+                      <td className="py-3 text-center text-gray-500">
+                        {formatRupiah(i.harga_per_kg)}
+                      </td>
+                      <td className="py-3 text-right font-bold text-emerald-700">
+                        {formatPoin(i.poin)}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -268,11 +342,15 @@ export default function DetailSetoranPage() {
             <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-xs font-bold bg-gray-50/50 p-3 rounded-xl">
               <span className="text-gray-500 uppercase text-[10px]">
                 TOTAL BERAT:{" "}
-                <span className="text-gray-900 text-xs ml-1">5.2 kg</span>
+                <span className="text-gray-900 text-xs ml-1">
+                  {formatBerat(data.total_berat)}
+                </span>
               </span>
               <span className="text-gray-500 uppercase text-[10px]">
                 TOTAL POIN:{" "}
-                <span className="text-emerald-700 text-sm ml-1">520 PTS</span>
+                <span className="text-emerald-700 text-sm ml-1">
+                  {formatPoin(data.total_poin).toUpperCase()}
+                </span>
               </span>
             </div>
           </div>
@@ -283,12 +361,27 @@ export default function DetailSetoranPage() {
               <h3 className="text-sm font-bold text-gray-900">
                 Foto Bukti Timbangan
               </h3>
-              <div className="h-44 rounded-xl overflow-hidden bg-gray-100 border border-gray-100">
-                <img
-                  src="https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?w=500"
-                  alt="Bukti Timbangan"
-                  className="w-full h-full object-cover"
-                />
+              <div className="h-44 rounded-xl overflow-hidden bg-gray-50 border border-gray-100 flex flex-col items-center justify-center text-gray-300">
+                {data.bukti_timbangan ? (
+                  <a
+                    href={`/uploads/${data.bukti_timbangan}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block h-full w-full"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={`/uploads/${data.bukti_timbangan}`}
+                      alt="Bukti timbangan"
+                      className="h-full w-full object-cover"
+                    />
+                  </a>
+                ) : (
+                  <>
+                    <ImageIcon size={32} className="mb-2" />
+                    <span className="text-xs">Tidak ada foto</span>
+                  </>
+                )}
               </div>
             </div>
 
@@ -297,10 +390,8 @@ export default function DetailSetoranPage() {
                 <h3 className="text-sm font-bold text-gray-900 mb-3">
                   Catatan Petugas
                 </h3>
-                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 text-xs italic text-gray-600 leading-relaxed">
-                  &ldquo;Nasabah membawa sampah dalam keadaan bersih dan sudah
-                  dipilah secara mandiri. Berat sudah sesuai dengan timbangan
-                  digital di lokasi.&rdquo;
+                <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 text-xs italic text-gray-400 leading-relaxed text-center">
+                  {data.catatan || "- Tidak ada catatan -"}
                 </div>
               </div>
             </div>
@@ -308,7 +399,7 @@ export default function DetailSetoranPage() {
         </div>
 
         {/* KOLOM KANAN */}
-        <div className="space-y-6">
+        <div className="space-y-6 lg:sticky lg:top-20 lg:self-start">
           {/* RINGKASAN SETORAN */}
           <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 space-y-4">
             <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider">
@@ -317,26 +408,32 @@ export default function DetailSetoranPage() {
             <div className="space-y-3 text-xs">
               <div className="flex justify-between text-gray-600">
                 <span>Total Berat</span>
-                <span className="font-bold text-gray-900">5.2 kg</span>
+                <span className="font-bold text-gray-900">
+                  {formatBerat(data.total_berat)}
+                </span>
               </div>
               <div className="flex justify-between items-center text-gray-600">
                 <span>Total Poin</span>
                 <span className="text-base font-extrabold text-emerald-700">
-                  520 <span className="text-xs font-normal">pts</span>
+                  {formatPoin(data.total_poin)}
                 </span>
               </div>
               <div className="flex justify-between text-gray-600 pt-2 border-t border-gray-50">
                 <span>Estimasi Nilai Saldo</span>
-                <span className="font-bold text-gray-900">Rp 15.600</span>
+                <span className="font-bold text-gray-900">
+                  {formatRupiah(data.total_nilai)}
+                </span>
               </div>
               <div className="flex justify-between text-gray-600">
                 <span>Tanggal Setoran</span>
-                <span className="font-medium text-gray-900">24 Okt 2023</span>
+                <span className="font-medium text-gray-900">
+                  {formatTanggal(data.created_at, true)}
+                </span>
               </div>
               <div className="flex justify-between items-center text-gray-600">
                 <span>Petugas Lapangan</span>
                 <span className="font-medium text-gray-900 flex items-center gap-1.5">
-                  Andi Wijaya
+                  -
                 </span>
               </div>
             </div>
@@ -357,7 +454,7 @@ export default function DetailSetoranPage() {
                     Setoran Dibuat
                   </p>
                   <p className="text-[10px] text-gray-400">
-                    24 Okt 2023, 11:30
+                    {formatTanggal(data.created_at, true)}
                   </p>
                 </div>
               </div>
@@ -373,7 +470,9 @@ export default function DetailSetoranPage() {
                     Menunggu Verifikasi
                   </p>
                   <p className="text-[10px] text-amber-600 italic">
-                    Sedang dalam antrian admin
+                    {statusSetoran === "VERIFIKASI"
+                      ? "Sedang dalam antrian admin"
+                      : `Diproses ${formatTanggal(data.diverifikasi_at, true)}`}
                   </p>
                 </div>
               </div>
@@ -424,8 +523,8 @@ export default function DetailSetoranPage() {
         onClose={() => setIsVerifikasiOpen(false)}
         onConfirm={handleVerifikasiSuccess}
         idSetoran={idSetoran}
-        totalBerat="5.2 kg"
-        totalPoin={520}
+        totalBerat={formatBerat(data.total_berat)}
+        totalPoin={Number(data.total_poin)}
       />
 
       <ModalTolak

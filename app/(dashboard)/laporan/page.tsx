@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Users,
   PackageCheck,
@@ -39,8 +39,54 @@ import {
   Pie,
   Cell,
 } from "recharts";
+import { api } from "@/lib/api";
+import { dashboardService } from "@/services/dashboard.service";
+import { formatNumberID, formatRupiah } from "@/lib/utils";
+import type { DashboardSummary } from "@/types/dashboard";
 
 type TabLaporan = "overview" | "setoran" | "saldo" | "nasabah";
+
+const parseCsv = (value: string) => {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+
+  for (let index = 0; index < value.length; index += 1) {
+    const character = value[index];
+    const next = value[index + 1];
+    if (character === '"' && quoted && next === '"') {
+      cell += '"';
+      index += 1;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (character === "," && !quoted) {
+      row.push(cell);
+      cell = "";
+    } else if (character === "\n" && !quoted) {
+      row.push(cell.replace(/\r$/, ""));
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += character;
+    }
+  }
+
+  if (cell || row.length > 0) {
+    row.push(cell.replace(/\r$/, ""));
+    rows.push(row);
+  }
+  return rows;
+};
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>\"]/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+  })[character] || character);
 
 interface EksporItem {
   id: string;
@@ -125,90 +171,79 @@ function OverviewTab({
   const [isEksporModalOpen, setIsEksporModalOpen] = useState(false);
   const [isRiwayatModalOpen, setIsRiwayatModalOpen] = useState(false);
 
-  // Data Riwayat Ekspor
-  const [riwayatList, setRiwayatList] = useState<EksporItem[]>([
-    {
-      id: "1",
-      namaFile: "Laporan_Setoran_Okt_2023.pdf",
-      tipeLaporan: "Setoran Sampah",
-      dibuatOleh: "Andi Wijaya",
-      avatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100",
-      tanggal: "25 Okt 2023",
-      status: "SELESAI",
-      format: "pdf",
-    },
-    {
-      id: "2",
-      namaFile: "Ringkasan_Saldo_Mingguan.xlsx",
-      tipeLaporan: "Saldo Nasabah",
-      dibuatOleh: "Andi Wijaya",
-      avatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100",
-      tanggal: "24 Okt 2023",
-      status: "SELESAI",
-      format: "xlsx",
-    },
-    {
-      id: "3",
-      namaFile: "Demografi_Nasabah_Q3_2023.pdf",
-      tipeLaporan: "Nasabah",
-      dibuatOleh: "Siti Rahma",
-      avatar:
-        "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=100",
-      tanggal: "20 Okt 2023",
-      status: "SELESAI",
-      format: "pdf",
-    },
-    {
-      id: "4",
-      namaFile: "Rekapitulasi_Total_Setoran_2023.xlsx",
-      tipeLaporan: "Setoran Sampah",
-      dibuatOleh: "Andi Wijaya",
-      avatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100",
-      tanggal: "15 Okt 2023",
-      status: "SELESAI",
-      format: "xlsx",
-    },
-  ]);
+  // Data Riwayat Ekspor dikosongkan
+  const [riwayatList] = useState<EksporItem[]>([]);
+  const [exportMessage, setExportMessage] = useState("");
 
-  // Fungsionalitas Download Aksi
-  const handleDownload = (item: EksporItem) => {
-    const fileContent = `Laporan Dummy RESIK Admin\nNama File: ${item.namaFile}\nTipe: ${item.tipeLaporan}\nTanggal: ${item.tanggal}`;
-    const blob = new Blob([fileContent], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = item.namaFile;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleDownload = () => {
+    setExportMessage(
+      "Unduhan belum tersedia karena file laporan belum dibuat oleh server.",
+    );
   };
 
-  // Fungsionalitas Ekspor Baru
-  const handleProsesEkspor = (format: "pdf" | "xlsx", periode: string) => {
-    const fileBaru: EksporItem = {
-      id: Date.now().toString(),
-      namaFile: `Laporan_Lengkap_RESIK_${periode}_${Date.now().toString().slice(-4)}.${format}`,
-      tipeLaporan: "Semua Laporan",
-      dibuatOleh: "Andi Wijaya",
-      avatar:
-        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100",
-      tanggal:
-        "Hari Ini, " +
-        new Date().toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-      status: "SELESAI",
-      format: format,
-    };
+  const handleProsesEkspor = async (format: "csv" | "pdf", periode: string) => {
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), 1);
+    const end = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const formatDate = (date: Date) =>
+      `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 
-    setRiwayatList([fileBaru, ...riwayatList]);
-    setIsEksporModalOpen(false);
-    handleDownload(fileBaru);
+    const params = new URLSearchParams();
+    if (periode === "Bulan Ini") {
+      params.set("dari", formatDate(start));
+      params.set("sampai", formatDate(end));
+    } else if (periode === "Bulan Lalu") {
+      const previousStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+      const previousEnd = new Date(today.getFullYear(), today.getMonth(), 0);
+      params.set("dari", formatDate(previousStart));
+      params.set("sampai", formatDate(previousEnd));
+    } else if (periode === "Triwulan") {
+      const quarterStartMonth = Math.floor(today.getMonth() / 3) * 3;
+      params.set("dari", formatDate(new Date(today.getFullYear(), quarterStartMonth, 1)));
+      params.set("sampai", formatDate(new Date(today.getFullYear(), quarterStartMonth + 3, 0)));
+    } else if (periode === "Tahun Ini") {
+      params.set("dari", `${today.getFullYear()}-01-01`);
+      params.set("sampai", `${today.getFullYear()}-12-31`);
+    }
+
+    try {
+      const response = await fetch(`/backend/laporan/export?${params.toString()}`, {
+        credentials: "include",
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.message || "Gagal mengekspor laporan.");
+      }
+
+      if (format === "pdf") {
+        const rows = parseCsv(await response.text()).filter((row) => row.length > 1);
+        const [headers, ...data] = rows;
+        const table = `<table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${data.map((row) => `<tr>${headers.map((_, index) => `<td>${escapeHtml(row[index] || "")}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+        const printWindow = window.open("", "_blank");
+        if (!printWindow) throw new Error("Izinkan pop-up browser untuk mencetak PDF.");
+        printWindow.document.write(`<html><head><title>Laporan Setoran</title><style>body{font-family:Arial,sans-serif;padding:24px}h1{font-size:20px}table{border-collapse:collapse;width:100%;font-size:11px}th,td{border:1px solid #ccc;padding:7px;text-align:left}th{background:#eee}</style></head><body><h1>Laporan Setoran</h1>${table}</body></html>`);
+        printWindow.document.close();
+        printWindow.focus();
+        printWindow.print();
+        setExportMessage("Dialog cetak PDF dibuka.");
+        setIsEksporModalOpen(false);
+        return;
+      }
+
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `laporan-setoran-${formatDate(today)}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setExportMessage("Laporan berhasil diekspor.");
+      setIsEksporModalOpen(false);
+    } catch (error) {
+      setExportMessage(error instanceof Error ? error.message : "Gagal mengekspor laporan.");
+    }
   };
 
   return (
@@ -230,6 +265,15 @@ function OverviewTab({
         </button>
       </div>
 
+      {exportMessage && (
+        <p
+          role="status"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"
+        >
+          {exportMessage}
+        </p>
+      )}
+
       {/* Grid Card 3 Laporan */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-[#F6ECDB] p-6 rounded-2xl border border-[#E8DABF] flex flex-col justify-between space-y-6">
@@ -246,9 +290,7 @@ function OverviewTab({
           <div className="pt-4 border-t border-[#E0D0B3] space-y-3">
             <div className="flex justify-between text-[11px] text-gray-500 font-medium">
               <span>Update Terakhir:</span>
-              <span className="text-gray-800 font-semibold">
-                Hari Ini, 08:00
-              </span>
+              <span className="text-gray-800 font-semibold">-</span>
             </div>
             <button
               onClick={() => setActiveTab("setoran")}
@@ -274,7 +316,7 @@ function OverviewTab({
           <div className="pt-4 border-t border-[#E0D0B3] space-y-3">
             <div className="flex justify-between text-[11px] text-gray-500 font-medium">
               <span>Update Terakhir:</span>
-              <span className="text-gray-800 font-semibold">24 Okt 2023</span>
+              <span className="text-gray-800 font-semibold">-</span>
             </div>
             <button
               onClick={() => setActiveTab("saldo")}
@@ -300,9 +342,7 @@ function OverviewTab({
           <div className="pt-4 border-t border-[#E0D0B3] space-y-3">
             <div className="flex justify-between text-[11px] text-gray-500 font-medium">
               <span>Update Terakhir:</span>
-              <span className="text-gray-800 font-semibold">
-                Kemarin, 17:45
-              </span>
+              <span className="text-gray-800 font-semibold">-</span>
             </div>
             <button
               onClick={() => setActiveTab("nasabah")}
@@ -321,12 +361,14 @@ function OverviewTab({
           <h3 className="font-bold text-sm text-gray-900">
             Riwayat Ekspor Terbaru
           </h3>
-          <button
-            onClick={() => setIsRiwayatModalOpen(true)}
-            className="text-emerald-800 hover:underline text-xs font-bold cursor-pointer"
-          >
-            Lihat Semua Riwayat
-          </button>
+          {riwayatList.length > 0 && (
+            <button
+              onClick={() => setIsRiwayatModalOpen(true)}
+              className="text-emerald-800 hover:underline text-xs font-bold cursor-pointer"
+            >
+              Lihat Semua Riwayat
+            </button>
+          )}
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
@@ -341,44 +383,55 @@ function OverviewTab({
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E0D0B3]/60 font-medium">
-              {riwayatList.slice(0, 2).map((item) => (
-                <tr
-                  key={item.id}
-                  className="hover:bg-black/5 transition-colors"
-                >
-                  <td className="py-3.5 px-5 font-bold text-gray-900">
-                    {item.namaFile}
-                  </td>
-                  <td className="py-3.5 px-5 text-gray-600">
-                    {item.tipeLaporan}
-                  </td>
-                  <td className="py-3.5 px-5">
-                    <div className="flex items-center gap-2">
-                      <img
-                        src={item.avatar}
-                        className="w-5 h-5 rounded-full object-cover"
-                        alt={item.dibuatOleh}
-                      />
-                      <span>{item.dibuatOleh}</span>
-                    </div>
-                  </td>
-                  <td className="py-3.5 px-5 text-gray-600">{item.tanggal}</td>
-                  <td className="py-3.5 px-5">
-                    <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                      {item.status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-5 text-right">
-                    <button
-                      onClick={() => handleDownload(item)}
-                      title="Unduh File"
-                      className="p-1.5 text-gray-600 hover:text-emerald-800 hover:bg-emerald-100/50 rounded-lg transition-colors cursor-pointer"
-                    >
-                      <Download className="w-4 h-4" />
-                    </button>
+              {riwayatList.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-10 text-center text-gray-500 italic"
+                  >
+                    Belum ada riwayat ekspor laporan.
                   </td>
                 </tr>
-              ))}
+              ) : (
+                riwayatList.slice(0, 2).map((item) => (
+                  <tr
+                    key={item.id}
+                    className="hover:bg-black/5 transition-colors"
+                  >
+                    <td className="py-3.5 px-5 font-bold text-gray-900">
+                      {item.namaFile}
+                    </td>
+                    <td className="py-3.5 px-5 text-gray-600">
+                      {item.tipeLaporan}
+                    </td>
+                    <td className="py-3.5 px-5">
+                      <div className="flex items-center gap-2">
+                        <img
+                          src={item.avatar}
+                          className="w-5 h-5 rounded-full object-cover"
+                          alt={item.dibuatOleh}
+                        />
+                        <span>{item.dibuatOleh}</span>
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-5 text-gray-600">{item.tanggal}</td>
+                    <td className="py-3.5 px-5">
+                      <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-5 text-right">
+                      <button
+                        onClick={handleDownload}
+                        title="Unduh File"
+                        className="p-1.5 text-gray-600 hover:text-emerald-800 hover:bg-emerald-100/50 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Download className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -412,10 +465,10 @@ function ModalEksporSemua({
   onEkspor,
 }: {
   onClose: () => void;
-  onEkspor: (format: "pdf" | "xlsx", periode: string) => void;
+  onEkspor: (format: "csv" | "pdf", periode: string) => void;
 }) {
   const [periode, setPeriode] = useState("Bulan Ini");
-  const [format, setFormat] = useState<"pdf" | "xlsx">("pdf");
+  const [format, setFormat] = useState<"csv" | "pdf">("pdf");
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
@@ -448,10 +501,10 @@ function ModalEksporSemua({
                 onChange={(e) => setPeriode(e.target.value)}
                 className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5 text-gray-800 font-medium focus:outline-none focus:border-[#025E43]"
               >
-                <option value="Bulan Ini">Bulan Ini (Oktober 2023)</option>
-                <option value="Bulan Lalu">Bulan Lalu (September 2023)</option>
-                <option value="Triwulan3">Triwulan 3 (Jul - Sep)</option>
-                <option value="Tahun2023">Tahun 2023</option>
+                <option value="Bulan Ini">Bulan Ini</option>
+                <option value="Bulan Lalu">Bulan Lalu</option>
+                <option value="Triwulan">Triwulan Ini</option>
+                <option value="Tahun Ini">Tahun Ini</option>
               </select>
               <Calendar className="w-4 h-4 text-gray-400 absolute right-3 top-2.5 pointer-events-none" />
             </div>
@@ -465,44 +518,26 @@ function ModalEksporSemua({
               <button
                 type="button"
                 onClick={() => setFormat("pdf")}
-                className={`p-3 rounded-xl border flex items-center gap-3 transition-all cursor-pointer ${
-                  format === "pdf"
-                    ? "border-[#025E43] bg-emerald-50/50 text-[#025E43] font-bold"
-                    : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                }`}
+                className={`p-3 rounded-xl border flex items-center gap-3 transition-all cursor-pointer ${format === "pdf" ? "border-[#025E43] bg-emerald-50/50 text-[#025E43] font-bold" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
               >
                 <FileText className="w-5 h-5 text-red-500" />
                 <div className="text-left">
                   <div className="text-xs">Format PDF</div>
-                  <div className="text-[10px] text-gray-400 font-normal">
-                    Siap Cetak
-                  </div>
+                  <div className="text-[10px] text-gray-400 font-normal">Siap cetak</div>
                 </div>
               </button>
-
               <button
                 type="button"
-                onClick={() => setFormat("xlsx")}
-                className={`p-3 rounded-xl border flex items-center gap-3 transition-all cursor-pointer ${
-                  format === "xlsx"
-                    ? "border-[#025E43] bg-emerald-50/50 text-[#025E43] font-bold"
-                    : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                }`}
+                onClick={() => setFormat("csv")}
+                className={`p-3 rounded-xl border flex items-center gap-3 transition-all cursor-pointer ${format === "csv" ? "border-[#025E43] bg-emerald-50/50 text-[#025E43] font-bold" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
               >
                 <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
                 <div className="text-left">
-                  <div className="text-xs">Excel (.xlsx)</div>
-                  <div className="text-[10px] text-gray-400 font-normal">
-                    Data Olah
-                  </div>
+                  <div className="text-xs">CSV (.csv)</div>
+                  <div className="text-[10px] text-gray-400 font-normal">Buka di Excel</div>
                 </div>
               </button>
             </div>
-          </div>
-
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-[11px] text-amber-800 leading-relaxed">
-            * Paket laporan ini akan mencakup gabungan Rekap Setoran Sampah,
-            Mutasi Saldo, dan Ringkasan Nasabah.
           </div>
         </div>
 
@@ -635,42 +670,57 @@ function ModalLihatSemuaRiwayat({
 }
 
 /* ========================================================= */
-/* TAB LAINNYA (Setoran, Saldo, Nasabah) */
+/* TAB LAPORAN SETORAN */
 /* ========================================================= */
 function SetoranTab() {
-  const chartDataTrend = [
-    { name: "01 Okt", val: 120 },
-    { name: "05 Okt", val: 170 },
-    { name: "10 Okt", val: 150 },
-    { name: "15 Okt", val: 230 },
-    { name: "20 Okt", val: 200 },
-    { name: "25 Okt", val: 280 },
-    { name: "30 Okt", val: 250 },
-  ];
-  const pieDataKomposisi = [
-    { name: "Plastik", value: 45, color: "#2563EB" },
-    { name: "Kertas", value: 25, color: "#EA580C" },
-    { name: "Logam", value: 18, color: "#94A3B8" },
-    { name: "Kaca", value: 12, color: "#A855F7" },
-  ];
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [setoranCount, setSetoranCount] = useState<number | string | null>(null);
+  const [error, setError] = useState("");
+  const chartDataTrend: { name: string; val: number }[] = [];
+  const pieDataKomposisi: { name: string; value: number; color: string }[] = [];
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      dashboardService.getSummary(),
+      api<{ items: unknown[]; total: number }>("/setoran?page=1&limit=1"),
+    ])
+      .then(([{ data: dashboard }, { data: deposits }]) => {
+        if (!active) return;
+        setSummary(dashboard);
+        setSetoranCount(deposits.total);
+      })
+      .catch((cause) => {
+        if (active) setError(cause.message || "Gagal memuat laporan setoran.");
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Laporan Setoran</h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Analisis data penyetoran sampah secara berkala.
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Laporan Setoran</h1>
+        <p className="text-xs text-gray-500 mt-0.5">
+          Analisis data penyetoran sampah secara berkala.
+        </p>
       </div>
+      {error && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          {error}
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
             <span className="text-xs text-gray-500 font-medium">
               Total Setoran
             </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">842</h3>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">
+              {formatNumberID(setoranCount)}
+            </h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
             <PackageCheck className="w-5 h-5" />
@@ -679,11 +729,13 @@ function SetoranTab() {
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
             <span className="text-xs text-gray-500 font-medium">
-              Total Berat
+              Total Berat Setoran
             </span>
             <h3 className="text-2xl font-black text-gray-900 mt-1">
-              4.560{" "}
-              <span className="text-xs font-normal text-gray-500">kg</span>
+              {formatNumberID(summary?.total_setoran_kg, 2)}
+              {summary && (
+                <span className="ml-1 text-xs font-normal text-gray-500">kg</span>
+              )}
             </h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
@@ -692,13 +744,8 @@ function SetoranTab() {
         </div>
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
-            <span className="text-xs text-gray-500 font-medium">
-              Total Poin
-            </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">
-              125.400{" "}
-              <span className="text-xs font-normal text-gray-500">pts</span>
-            </h3>
+            <span className="text-xs text-gray-500 font-medium">Total Poin</span>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">-</h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
             <Coins className="w-5 h-5" />
@@ -709,9 +756,7 @@ function SetoranTab() {
             <span className="text-xs text-gray-500 font-medium">
               Rata-rata Berat
             </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">
-              5.4 <span className="text-xs font-normal text-gray-500">kg</span>
-            </h3>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">-</h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center">
             <TrendingUp className="w-5 h-5" />
@@ -720,76 +765,39 @@ function SetoranTab() {
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-gray-100 space-y-4">
-          <h3 className="font-bold text-sm text-gray-900">
-            Tren Berat Setoran
-          </h3>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartDataTrend}>
-                <defs>
-                  <linearGradient id="colorSetoran" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#025E43" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#025E43" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke="#F1F5F9"
-                />
-                <XAxis
-                  dataKey="name"
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fontSize: 10, fill: "#64748B" }}
-                />
-                <YAxis
-                  tickLine={false}
-                  axisLine={false}
-                  tick={{ fontSize: 10, fill: "#64748B" }}
-                />
-                <Tooltip />
-                <Area
-                  type="monotone"
-                  dataKey="val"
-                  stroke="#025E43"
-                  strokeWidth={3}
-                  fillOpacity={1}
-                  fill="url(#colorSetoran)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
+          <h3 className="font-bold text-sm text-gray-900">Tren Berat Setoran</h3>
+          <div className="h-64 w-full flex items-center justify-center">
+            {chartDataTrend.length === 0 ? (
+              <p className="text-xs text-gray-400 italic">Belum ada data grafik.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={chartDataTrend}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                  <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "#64748B" }} />
+                  <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 10, fill: "#64748B" }} />
+                  <Tooltip />
+                  <Area type="monotone" dataKey="val" stroke="#025E43" strokeWidth={3} fill="#025E43" fillOpacity={0.1} />
+                </AreaChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
         <div className="bg-white p-6 rounded-2xl border border-gray-100 space-y-4 flex flex-col justify-between">
           <h3 className="font-bold text-sm text-gray-900">Komposisi Jenis</h3>
           <div className="h-48 w-full flex items-center justify-center relative">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={pieDataKomposisi}
-                  innerRadius={55}
-                  outerRadius={75}
-                  paddingAngle={4}
-                  dataKey="value"
-                >
-                  {pieDataKomposisi.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-xs font-semibold pt-2 border-t border-gray-100">
-            {pieDataKomposisi.map((item) => (
-              <div key={item.name} className="flex items-center gap-2">
-                <span
-                  className="w-2.5 h-2.5 rounded-sm"
-                  style={{ backgroundColor: item.color }}
-                ></span>
-                <span className="text-gray-600">{item.name}</span>
-              </div>
-            ))}
+            {pieDataKomposisi.length === 0 ? (
+              <p className="text-xs text-gray-400 italic">Belum ada data komposisi.</p>
+            ) : (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={pieDataKomposisi} innerRadius={55} outerRadius={75} paddingAngle={4} dataKey="value">
+                    {pieDataKomposisi.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
       </div>
@@ -797,23 +805,42 @@ function SetoranTab() {
   );
 }
 
+/* ========================================================= */
+/* TAB LAPORAN SALDO */
+/* ========================================================= */
 function SaldoTab() {
-  const barDataSaldo = [
-    { name: "W1", masuk: 3.2, keluar: 1.5 },
-    { name: "W2", masuk: 4.1, keluar: 2.0 },
-    { name: "W3", masuk: 2.8, keluar: 1.3 },
-    { name: "W4", masuk: 2.9, keluar: 1.8 },
-  ];
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [error, setError] = useState("");
+  const barDataSaldo: { name: string; masuk: number; keluar: number }[] = [];
+
+  useEffect(() => {
+    let active = true;
+    dashboardService
+      .getSummary()
+      .then(({ data }) => {
+        if (active) setSummary(data);
+      })
+      .catch((cause) => {
+        if (active) setError(cause.message || "Gagal memuat laporan saldo.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Laporan Saldo</h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Rekapitulasi perputaran keuangan dan saldo nasabah.
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Laporan Saldo</h1>
+        <p className="text-xs text-gray-500 mt-0.5">
+          Rekapitulasi perputaran keuangan dan saldo nasabah.
+        </p>
       </div>
+      {error && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          {error}
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
@@ -821,7 +848,7 @@ function SaldoTab() {
               Total Saldo Nasabah
             </span>
             <h3 className="text-xl font-black text-gray-900 mt-1">
-              Rp 85.400.000
+              {formatRupiah(summary?.total_saldo)}
             </h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
@@ -830,12 +857,8 @@ function SaldoTab() {
         </div>
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
-            <span className="text-xs text-gray-500 font-medium">
-              Saldo Masuk
-            </span>
-            <h3 className="text-xl font-black text-gray-900 mt-1">
-              Rp 12.300.000
-            </h3>
+            <span className="text-xs text-gray-500 font-medium">Saldo Masuk</span>
+            <h3 className="text-xl font-black text-gray-900 mt-1">-</h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <ArrowUpRight className="w-5 h-5" />
@@ -843,12 +866,8 @@ function SaldoTab() {
         </div>
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
-            <span className="text-xs text-gray-500 font-medium">
-              Saldo Keluar
-            </span>
-            <h3 className="text-xl font-black text-gray-900 mt-1">
-              Rp 4.800.000
-            </h3>
+            <span className="text-xs text-gray-500 font-medium">Saldo Keluar</span>
+            <h3 className="text-xl font-black text-gray-900 mt-1">-</h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
             <ArrowDownLeft className="w-5 h-5" />
@@ -859,7 +878,7 @@ function SaldoTab() {
             <span className="text-xs text-gray-500 font-medium">
               Rata-rata Saldo
             </span>
-            <h3 className="text-xl font-black text-gray-900 mt-1">Rp 68.870</h3>
+            <h3 className="text-xl font-black text-gray-900 mt-1">-</h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
             <PieIcon className="w-5 h-5" />
@@ -870,62 +889,77 @@ function SaldoTab() {
         <h3 className="font-bold text-sm text-gray-900">
           Saldo Masuk vs Keluar
         </h3>
-        <div className="h-60 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={barDataSaldo}>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                vertical={false}
-                stroke="#F1F5F9"
-              />
-              <XAxis
-                dataKey="name"
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 10 }}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 10 }}
-              />
-              <Tooltip />
-              <Bar dataKey="masuk" fill="#3B82F6" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="keluar" fill="#F97316" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="h-60 w-full flex items-center justify-center">
+          {barDataSaldo.length === 0 ? (
+            <p className="text-xs text-gray-400 italic">Belum ada data saldo.</p>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={barDataSaldo}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 10 }} />
+                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 10 }} />
+                <Tooltip />
+                <Bar dataKey="masuk" fill="#3B82F6" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="keluar" fill="#F97316" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
     </div>
   );
 }
 
+/* ========================================================= */
+/* TAB LAPORAN NASABAH */
+/* ========================================================= */
 function NasabahTab() {
-  const lineDataPertumbuhan = [
-    { name: "Jan", val: 400 },
-    { name: "Feb", val: 450 },
-    { name: "Mar", val: 600 },
-    { name: "Apr", val: 580 },
-    { name: "Mei", val: 700 },
-    { name: "Jun", val: 800 },
-  ];
+  const [stats, setStats] = useState<{
+    total: number | string;
+    aktif: number | string;
+    baru: number | string;
+  } | null>(null);
+  const [error, setError] = useState("");
+  const lineDataPertumbuhan: { name: string; val: number }[] = [];
+
+  useEffect(() => {
+    let active = true;
+    api<{ total: number | string; aktif: number | string; baru: number | string }>(
+      "/nasabah/stats",
+    )
+      .then(({ data }) => {
+        if (active) setStats(data);
+      })
+      .catch((cause) => {
+        if (active) setError(cause.message || "Gagal memuat laporan nasabah.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Laporan Nasabah</h1>
-          <p className="text-xs text-gray-500 mt-0.5">
-            Analisis data pertumbuhan dan aktivitas nasabah bank sampah.
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Laporan Nasabah</h1>
+        <p className="text-xs text-gray-500 mt-0.5">
+          Analisis data pertumbuhan dan aktivitas nasabah bank sampah.
+        </p>
       </div>
+      {error && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+          {error}
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
             <span className="text-xs text-gray-500 font-medium">
               Total Nasabah
             </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">1.240</h3>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">
+              {formatNumberID(stats?.total)}
+            </h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-purple-50 text-purple-600 flex items-center justify-center">
             <Users className="w-5 h-5" />
@@ -936,7 +970,9 @@ function NasabahTab() {
             <span className="text-xs text-gray-500 font-medium">
               Nasabah Aktif
             </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">1.100</h3>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">
+              {formatNumberID(stats?.aktif)}
+            </h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
             <UserCheck className="w-5 h-5" />
@@ -947,7 +983,9 @@ function NasabahTab() {
             <span className="text-xs text-gray-500 font-medium">
               Nasabah Baru
             </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">45</h3>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">
+              {formatNumberID(stats?.baru)}
+            </h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
             <UserPlus className="w-5 h-5" />
@@ -955,10 +993,8 @@ function NasabahTab() {
         </div>
         <div className="bg-white p-5 rounded-2xl border border-gray-100 flex items-center justify-between">
           <div>
-            <span className="text-xs text-gray-500 font-medium">
-              Tidak Aktif
-            </span>
-            <h3 className="text-2xl font-black text-gray-900 mt-1">140</h3>
+            <span className="text-xs text-gray-500 font-medium">Nonaktif</span>
+            <h3 className="text-2xl font-black text-gray-900 mt-1">-</h3>
           </div>
           <div className="w-9 h-9 rounded-xl bg-red-50 text-red-600 flex items-center justify-center">
             <UserX className="w-5 h-5" />
@@ -967,35 +1003,22 @@ function NasabahTab() {
       </div>
       <div className="bg-white p-6 rounded-2xl border border-gray-100 space-y-4">
         <h3 className="font-bold text-sm text-gray-900">Pertumbuhan Nasabah</h3>
-        <div className="h-64 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={lineDataPertumbuhan}>
-              <CartesianGrid
-                strokeDasharray="3 3"
-                vertical={false}
-                stroke="#F1F5F9"
-              />
-              <XAxis
-                dataKey="name"
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 10 }}
-              />
-              <YAxis
-                tickLine={false}
-                axisLine={false}
-                tick={{ fontSize: 10 }}
-              />
-              <Tooltip />
-              <Line
-                type="monotone"
-                dataKey="val"
-                stroke="#8B5CF6"
-                strokeWidth={3}
-                dot={{ r: 3 }}
-              />
-            </LineChart>
-          </ResponsiveContainer>
+        <div className="h-64 w-full flex items-center justify-center">
+          {lineDataPertumbuhan.length === 0 ? (
+            <p className="text-xs text-gray-400 italic">
+              Belum ada data pertumbuhan nasabah.
+            </p>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={lineDataPertumbuhan}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+                <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 10 }} />
+                <YAxis tickLine={false} axisLine={false} tick={{ fontSize: 10 }} />
+                <Tooltip />
+                <Line type="monotone" dataKey="val" stroke="#8B5CF6" strokeWidth={3} dot={{ r: 3 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
         </div>
       </div>
     </div>

@@ -6,11 +6,19 @@ import { useRouter } from "next/navigation";
 import { AlertTriangle, ChevronLeft, HelpCircle, Loader2, Trash2 } from "lucide-react";
 import Avatar from "@/components/ui/avatar";
 import Modal from "@/components/ui/modal";
-import { POIN_PER_KG } from "@/lib/dummy-data";
 import type { Nasabah } from "@/types/nasabah";
 import type { JenisSampah, Setoran, StatusSetoran } from "@/types/setoran";
+import { api } from "@/lib/api";
 
 const JENIS_OPTIONS: JenisSampah[] = ["PLASTIK PET", "KERTAS/KARDUS", "LOGAM/BESI", "LAINNYA"];
+
+// Konstanta lokal pengganti dummy-data untuk perhitungan poin per kg
+const POIN_PER_KG: Record<string, number> = {
+  "PLASTIK PET": 100,
+  "KERTAS/KARDUS": 50,
+  "LOGAM/BESI": 150,
+  "LAINNYA": 25,
+};
 
 const STATUS_OPTIONS: { value: StatusSetoran; label: string }[] = [
   { value: "Verifikasi", label: "Menunggu Verifikasi" },
@@ -37,11 +45,14 @@ export default function SetoranEditForm({
   const [berat, setBerat] = useState(String(setoran.berat));
   const [status, setStatus] = useState<StatusSetoran>(setoran.status);
   const [error, setError] = useState<string | null>(null);
+  
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const beratNum = parseFloat(berat.replace(",", ".")) || 0;
-  const poinBaru = Math.round(beratNum * POIN_PER_KG[jenis]);
+  const poinPerKg = POIN_PER_KG[jenis] || 50;
+  const poinBaru = Math.round(beratNum * poinPerKg);
   const selisih = poinBaru - setoran.poin;
   const berubah = beratNum !== setoran.berat || poinBaru !== setoran.poin;
 
@@ -52,10 +63,42 @@ export default function SetoranEditForm({
     }
     setError(null);
     setSaving(true);
-    // TODO: ganti dengan pemanggilan API (services/setoran.service.ts)
-    await new Promise((r) => setTimeout(r, 800));
-    setSaving(false);
-    router.push(`/setoran/detail/${setoran.id}`);
+    
+    try {
+      await api(`/setoran/${setoran.id}`, {
+        method: "PUT",
+        body: {
+          jenis,
+          berat: beratNum,
+          status,
+          poin: poinBaru,
+        },
+      });
+      
+      router.refresh();
+      router.push(`/setoran/detail/${setoran.id}`);
+    } catch (e) {
+      setError((e as Error).message || "Gagal menyimpan perubahan ke server");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    setDeleting(true);
+    try {
+      await api(`/setoran/${setoran.id}`, { 
+        method: "DELETE",
+      });
+      
+      router.refresh();
+      router.push("/setoran");
+    } catch (e) {
+      alert("Gagal menghapus setoran: " + ((e as Error).message || "Terjadi kesalahan"));
+    } finally {
+      setDeleting(false);
+      setDeleteOpen(false);
+    }
   }
 
   return (
@@ -180,7 +223,7 @@ export default function SetoranEditForm({
             <button
               type="button"
               onClick={() => setDeleteOpen(true)}
-              className="flex items-center gap-1.5 text-xs font-semibold text-red-500 hover:text-red-600"
+              className="flex items-center gap-1.5 text-xs font-semibold text-red-500 hover:text-red-600 cursor-pointer"
             >
               <Trash2 size={13} /> Hapus Setoran
             </button>
@@ -195,7 +238,7 @@ export default function SetoranEditForm({
                 type="button"
                 onClick={handleSave}
                 disabled={saving}
-                className="flex items-center gap-2 rounded-lg bg-forest px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-70"
+                className="flex items-center gap-2 rounded-lg bg-forest px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-70 cursor-pointer"
               >
                 {saving && <Loader2 size={13} className="animate-spin" />}
                 {saving ? "Menyimpan..." : "Simpan Perubahan"}
@@ -286,17 +329,20 @@ export default function SetoranEditForm({
         <div className="flex gap-3">
           <button
             type="button"
+            disabled={deleting}
             onClick={() => setDeleteOpen(false)}
-            className="flex-1 rounded-lg border-2 border-forest py-2.5 text-xs font-semibold text-forest hover:bg-forest/5"
+            className="flex-1 rounded-lg border-2 border-forest py-2.5 text-xs font-semibold text-forest hover:bg-forest/5 disabled:opacity-70 cursor-pointer"
           >
             Batal
           </button>
           <button
             type="button"
-            onClick={() => router.push("/setoran")}
-            className="flex-1 rounded-lg bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-700"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 py-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-70 cursor-pointer"
           >
-            Ya, Hapus
+            {deleting && <Loader2 size={13} className="animate-spin" />}
+            {deleting ? "Menghapus..." : "Ya, Hapus"}
           </button>
         </div>
       </Modal>

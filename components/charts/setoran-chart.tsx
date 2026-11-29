@@ -1,40 +1,34 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import Segmented from "@/components/ui/segmented";
-import { SETORAN_BULANAN, SETORAN_MINGGUAN } from "@/lib/dummy-data";
-
-type Mode = "Bulanan" | "Mingguan";
+import { dashboardService } from "@/services/dashboard.service";
 
 export default function SetoranChart() {
-  const [mode, setMode] = useState<Mode>("Bulanan");
-  const data = mode === "Bulanan" ? SETORAN_BULANAN : SETORAN_MINGGUAN;
+  const [data, setData] = useState<{ bulan: string; kg: number }[]>([]);
+
+  useEffect(() => {
+    dashboardService.getSetoranTrend().then(({ data: result }) => {
+      const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+      setData(result.data.map((kg, index) => ({ bulan: months[index], kg })));
+    }).catch(() => setData([]));
+  }, []);
 
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm">
-      <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-bold text-forest">Statistik Setoran</h3>
-        <Segmented options={["Bulanan", "Mingguan"]} value={mode} onChange={setMode} />
-      </div>
-      <div className="h-64">
+    <section className="rounded-2xl bg-white p-5 shadow-sm">
+      <h2 className="text-base font-semibold">Tren Setoran</h2>
+      <div className="h-[240px] pt-4">
         <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ left: -20, right: 8, top: 8 }}>
-            <CartesianGrid stroke="#eee" />
-            <XAxis dataKey="label" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(v) => [`${v} kg`, "Setoran"]} />
-            <Area
-              type="monotone"
-              dataKey="kg"
-              stroke="#0f6b4f"
-              strokeWidth={2}
-              fill="#0f6b4f"
-              fillOpacity={0.08}
-            />
+          <AreaChart data={data}>
+            <defs><linearGradient id="setoranFill" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#059669" stopOpacity={0.3} /><stop offset="95%" stopColor="#059669" stopOpacity={0} /></linearGradient></defs>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+            <XAxis dataKey="bulan" tick={{ fontSize: 10 }} />
+            <YAxis tick={{ fontSize: 10 }} />
+            <Tooltip formatter={(value) => [`${value} kg`, "Setoran"]} />
+            <Area type="monotone" dataKey="kg" stroke="#059669" fill="url(#setoranFill)" strokeWidth={2} />
           </AreaChart>
         </ResponsiveContainer>
       </div>
-    </div>
+    </section>
   );
 }

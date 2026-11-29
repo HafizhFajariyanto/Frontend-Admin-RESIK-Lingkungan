@@ -7,7 +7,8 @@ import Avatar from "@/components/ui/avatar";
 
 export type SavedData = {
   nama: string;
-  id: string;
+  id: string;      // ID database (angka)
+  kode?: string;   // Kode unik nasabah (format NSB-xxxx)
   telepon: string;
   status: "Aktif" | "Tidak Aktif";
   tanggal: string;
@@ -54,7 +55,7 @@ export function ConfirmModal({
 
       <div className="rounded-xl bg-sand/60 px-4 py-2">
         <Row label="Nama Lengkap">{data.nama}</Row>
-        <Row label="ID Nasabah"><span className="text-forest">{data.id}</span></Row>
+        <Row label="ID Nasabah"><span className="text-forest">{data.kode || data.id}</span></Row>
         <Row label="Nomor Telepon">{data.telepon}</Row>
         <Row label="Saldo Awal">Rp 0</Row>
         <Row label="Status"><StatusPill status={data.status} /></Row>
@@ -90,6 +91,9 @@ export function SuccessModal({
   onAgain: () => void;
   onClose: () => void;
 }) {
+  // Menggunakan kode unik (NSB-xxxx) jika tersedia, jika tidak fallback ke ID angka
+  const targetId = data.kode || data.id;
+
   return (
     <Modal open={open} onClose={onClose}>
       <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
@@ -109,7 +113,7 @@ export function SuccessModal({
           <Avatar name={data.nama || "N"} size={36} />
           <div className="leading-tight">
             <p className="text-sm font-bold text-gray-900">{data.nama}</p>
-            <p className="text-[10px] font-semibold text-forest">{data.id}</p>
+            <p className="text-[10px] font-semibold text-forest">{targetId}</p>
           </div>
         </div>
         <Row label="Nomor Telepon">{data.telepon}</Row>
@@ -119,7 +123,7 @@ export function SuccessModal({
       </div>
 
       <Link
-        href={`/nasabah/${data.id}`}
+        href={`/nasabah/${targetId}`}
         className="mt-4 block w-full rounded-lg bg-forest py-2.5 text-center text-xs font-semibold text-white hover:opacity-90"
       >
         Lihat Detail Nasabah

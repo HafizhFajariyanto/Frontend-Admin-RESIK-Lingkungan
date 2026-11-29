@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api";
 import {
   Bell,
   CheckCircle2,
@@ -14,13 +15,33 @@ import {
 } from "lucide-react";
 
 interface NotificationItem {
-  id: string;
+  id: number;
   type: "setoran" | "nasabah" | "sistem" | "peringatan";
   title: string;
   message: string;
   time: string;
   isRead: boolean;
+  referenceType?: string | null;
+  referenceId?: number | null;
 }
+
+interface ApiNotification {
+  id: number;
+  tipe: string;
+  judul: string;
+  pesan: string;
+  sudah_dibaca: number | boolean;
+  created_at: string;
+  referensi_tipe?: string | null;
+  referensi_id?: number | null;
+}
+
+const notificationType = (type: string): NotificationItem["type"] => {
+  if (type === "setoran" || type === "nasabah" || type === "peringatan") {
+    return type;
+  }
+  return "sistem";
+};
 
 export default function NotifikasiPage() {
   // State untuk Tab Filter: 'semua' | 'belum_dibaca'
@@ -31,63 +52,45 @@ export default function NotifikasiPage() {
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 5;
 
-  // Data Dummy Notifikasi
-  const [notifications, setNotifications] = useState<NotificationItem[]>([
-    {
-      id: "NOTIF-001",
-      type: "setoran",
-      title: "Setoran Baru Masuk",
-      message:
-        "Siti Aminah (NSB-0421) mengajukan setoran plastik sebesar 12.5 kg.",
-      time: "10 menit yang lalu",
-      isRead: false,
-    },
-    {
-      id: "NOTIF-002",
-      type: "nasabah",
-      title: "Pendaftaran Nasabah Baru",
-      message:
-        "Budi Santoso telah mendaftar sebagai nasabah baru dan menunggu verifikasi.",
-      time: "1 jam yang lalu",
-      isRead: false,
-    },
-    {
-      id: "NOTIF-003",
-      type: "peringatan",
-      title: "Kapasitas Gudang Hampir Penuh",
-      message:
-        "Penyimpanan jenis kertas telah mencapai 85% dari kapasitas maksimal.",
-      time: "3 jam yang lalu",
-      isRead: false,
-    },
-    {
-      id: "NOTIF-004",
-      type: "setoran",
-      title: "Setoran Berhasil Diverifikasi",
-      message:
-        "Setoran STR-9923 oleh Maya Lestari telah diverifikasi oleh sistem.",
-      time: "Yesterday, 16:45",
-      isRead: true,
-    },
-    {
-      id: "NOTIF-005",
-      type: "sistem",
-      title: "Pemeliharaan Sistem Terjadwal",
-      message:
-        "Sistem akan mengalami pemeliharaan rutin pada hari Minggu pukul 02:00 WIB.",
-      time: "Yesterday, 11:20",
-      isRead: true,
-    },
-    {
-      id: "NOTIF-006",
-      type: "setoran",
-      title: "Setoran Ditolak",
-      message:
-        "Setoran STR-9924 milik Rendi Wijaya ditolak karena jenis sampah tidak sesuai.",
-      time: "2 hari yang lalu",
-      isRead: true,
-    },
-  ]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    const loadNotifications = async () => {
+      try {
+        const response = await api<ApiNotification[]>("/notifikasi");
+        if (!active) return;
+        setNotifications(
+          response.data.map((item) => ({
+            id: item.id,
+            type: notificationType(item.tipe),
+            title: item.judul,
+            message: item.pesan,
+            time: new Date(item.created_at).toLocaleString("id-ID"),
+            isRead: item.sudah_dibaca === true || Number(item.sudah_dibaca) === 1,
+            referenceType: item.referensi_tipe,
+            referenceId: item.referensi_id,
+          })),
+        );
+      } catch (loadError) {
+        if (!active) return;
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Gagal memuat notifikasi.",
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void loadNotifications();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Filter Data Berdasarkan Tab & Kategori
   const filteredNotifications = useMemo(() => {
@@ -112,20 +115,51 @@ export default function NotifikasiPage() {
   }, [filteredNotifications, currentPage]);
 
   // Handler tandai semua dibaca
-  const markAllAsRead = () => {
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+  const markAllAsRead = async () => {
+    try {
+      await api("/notifikasi/baca-semua", { method: "PATCH" });
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+      setError(null);
+    } catch (actionError) {
+      setError(
+        actionError instanceof Error
+          ? actionError.message
+          : "Gagal memperbarui notifikasi.",
+      );
+    }
   };
 
   // Handler tandai satu dibaca
-  const toggleReadStatus = (id: string) => {
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
-    );
+  const toggleReadStatus = async (item: NotificationItem) => {
+    if (item.isRead) return;
+    try {
+      await api(`/notifikasi/${item.id}/baca`, { method: "PATCH" });
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, isRead: true } : n)),
+      );
+      setError(null);
+    } catch (actionError) {
+      setError(
+        actionError instanceof Error
+          ? actionError.message
+          : "Gagal memperbarui notifikasi.",
+      );
+    }
   };
 
   // Handler hapus satu notifikasi
-  const deleteNotification = (id: string) => {
-    setNotifications((prev) => prev.filter((n) => n.id !== id));
+  const deleteNotification = async (id: number) => {
+    try {
+      await api(`/notifikasi/${id}`, { method: "DELETE" });
+      setNotifications((prev) => prev.filter((n) => n.id !== id));
+      setError(null);
+    } catch (actionError) {
+      setError(
+        actionError instanceof Error
+          ? actionError.message
+          : "Gagal menghapus notifikasi.",
+      );
+    }
   };
 
   // Hitung jumlah yang belum dibaca
@@ -165,6 +199,12 @@ export default function NotifikasiPage() {
           </button>
         )}
       </div>
+
+      {error && (
+        <div role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-700">
+          {error}
+        </div>
+      )}
 
       {/* Card Utama */}
       <div className="bg-[#EFE4C8] rounded-2xl p-4 border border-[#E5D7B3] space-y-4">
@@ -222,11 +262,15 @@ export default function NotifikasiPage() {
 
         {/* Daftar Notifikasi */}
         <div className="space-y-2">
-          {paginatedNotifications.length > 0 ? (
+            {loading ? (
+              <div className="p-8 text-center bg-white/50 rounded-xl text-xs text-gray-500">
+                Memuat notifikasi...
+              </div>
+            ) : paginatedNotifications.length > 0 ? (
             paginatedNotifications.map((item) => (
               <div
                 key={item.id}
-                onClick={() => toggleReadStatus(item.id)}
+                onClick={() => void toggleReadStatus(item)}
                 className={`p-3.5 rounded-xl border transition-all cursor-pointer flex items-start justify-between gap-3 ${
                   item.isRead
                     ? "bg-white/60 border-transparent opacity-80 hover:bg-white/80"
@@ -281,7 +325,7 @@ export default function NotifikasiPage() {
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    deleteNotification(item.id);
+                    void deleteNotification(item.id);
                   }}
                   className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
                   title="Hapus Notifikasi"
@@ -290,11 +334,15 @@ export default function NotifikasiPage() {
                 </button>
               </div>
             ))
+          ) : error ? (
+            <div className="p-8 text-center bg-white/50 rounded-xl text-xs text-gray-500">
+              Notifikasi tidak dapat dimuat.
+            </div>
           ) : (
             <div className="p-8 text-center bg-white/50 rounded-xl">
               <Bell className="w-8 h-8 text-gray-400 mx-auto mb-2 opacity-50" />
               <p className="text-xs text-gray-500 font-medium">
-                Tidak ada notifikasi yang ditemukan.
+                Data notifikasi belum tersedia.
               </p>
             </div>
           )}

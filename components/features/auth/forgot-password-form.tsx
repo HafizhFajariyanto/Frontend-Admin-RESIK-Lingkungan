@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Mail } from "lucide-react";
 import { AuthCard, inputClass } from "./auth-card";
+import { authService } from "@/services/auth.service";
 
 export default function ForgotPasswordForm() {
   const [email, setEmail] = useState("");
@@ -16,8 +17,7 @@ export default function ForgotPasswordForm() {
     setError(null);
     setLoading(true);
     try {
-      // TODO: ganti dengan pemanggilan API (services/auth.service.ts)
-      // await authService.forgotPassword({ email });
+      await authService.forgotPassword({ email });
       setSent(true);
     } catch {
       setError("Gagal mengirim tautan reset. Periksa email dan coba lagi.");

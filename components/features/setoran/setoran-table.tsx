@@ -12,9 +12,9 @@ import {
 } from "lucide-react";
 import Avatar from "@/components/ui/avatar";
 import { JenisBadge, StatusBadge } from "./status-badge";
-import { DAFTAR_SETORAN } from "@/lib/dummy-data";
+// import { DAFTAR_SETORAN } from "@/lib/dummy-data"; // <- Dimatikan sementara
 import { tanggalToISO } from "@/lib/utils";
-import type { JenisSampah, StatusSetoran } from "@/types/setoran";
+import type { JenisSampah, StatusSetoran, Setoran } from "@/types/setoran";
 
 const PER_PAGE = 5;
 const JENIS: ("Semua" | JenisSampah)[] = [
@@ -33,6 +33,9 @@ const STATUS: ("Semua" | StatusSetoran)[] = [
 
 const filterCls =
   "rounded-lg bg-white/80 px-3 py-2.5 text-xs text-gray-700 outline-none";
+
+// Data setoran dikosongkan untuk persiapan integrasi Backend API
+const DAFTAR_SETORAN: Setoran[] = [];
 
 export default function SetoranTable() {
   const [query, setQuery] = useState("");
@@ -150,7 +153,7 @@ export default function SetoranTable() {
               <tr>
                 <td
                   colSpan={8}
-                  className="px-4 py-10 text-center text-gray-500"
+                  className="px-4 py-10 text-center text-gray-500 italic"
                 >
                   Setoran tidak ditemukan.
                 </td>

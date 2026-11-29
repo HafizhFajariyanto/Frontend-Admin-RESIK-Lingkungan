@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
 import {
   Search,
   SlidersHorizontal,
@@ -18,215 +20,223 @@ import {
   FileSpreadsheet,
   Filter,
 } from "lucide-react";
+import { aktivitasService } from "@/services/aktivitas.service";
+import type {
+  AktivitasFilters,
+  AktivitasItem,
+  AktivitasResponse,
+  PeriodeAktivitas,
+  StatusAktivitas,
+  TierNasabah,
+} from "@/types/aktivitas";
+
+const PERIODE_BY_TAB: Record<string, PeriodeAktivitas> = {
+  "Hari Ini": "hari",
+  "Minggu Ini": "minggu",
+  "Bulan Ini": "bulan",
+};
+
+const escapeHtml = (value: string) =>
+  value.replace(/[&<>"']/g, (char) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[char] as string);
+
+const spreadsheetValue = (value: string) =>
+  /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
+
+const csvValue = (value: string) => {
+  const safeValue = spreadsheetValue(value);
+  return `"${safeValue.replace(/"/g, '""')}"`;
+};
+
+const formatTimestamp = (value: string) => {
+  const date = new Date(value.replace(" ", "T"));
+  if (Number.isNaN(date.getTime())) return { date: "-", time: "-" };
+  return {
+    date: date.toLocaleDateString("id-ID"),
+    time: date.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }),
+  };
+};
 
 export default function AktivitasNasabahPage() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<
     "Hari Ini" | "Minggu Ini" | "Bulan Ini"
-  >("Hari Ini");
+  >("Bulan Ini");
   const [currentPage, setCurrentPage] = useState(1);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
+  const [retryKey, setRetryKey] = useState(0);
+  const [requestResult, setRequestResult] = useState<{
+    key: string;
+    data: AktivitasResponse;
+  } | null>(null);
+  const [requestFailure, setRequestFailure] = useState<{
+    key: string;
+    message: string;
+  } | null>(null);
+  const [exportError, setExportError] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<Pick<AktivitasFilters, "status" | "tier">>({
+    status: "",
+    tier: "",
+  });
+  const [draftFilters, setDraftFilters] = useState(filters);
   const [selectedFormat, setSelectedFormat] = useState<"CSV" | "Excel" | "PDF">(
     "CSV",
   );
 
-  // Data Dummy Aktivitas (Multi-halaman)
-  const allActivities: Record<
-    number,
-    Array<{
-      id: number;
-      nama: string;
-      level: string;
-      levelColor: string;
-      avatar: string;
-      deskripsiPref: string;
-      boldText: string;
-      deskripsiSuf: string;
-      tanggal: string;
-      waktu: string;
-      status: string;
-      statusColor: string;
-      actionText: string;
-    }>
-  > = {
-    1: [
-      {
-        id: 1,
-        nama: "Maya Lestari",
-        level: "Nasabah Platinum",
-        levelColor: "bg-blue-100 text-blue-600",
-        avatar:
-          "https://images.unsplash.com/photo-1494790108377-be9c29b29330?q=80&w=128&auto=format&fit=crop",
-        deskripsiPref: "Mencatat ",
-        boldText: "Penukaran Poin",
-        deskripsiSuf: " (Voucher Belanja Rp 50.000).",
-        tanggal: "24 Okt 2023",
-        waktu: "08:20 WIB",
-        status: "PENUKARAN",
-        statusColor: "bg-amber-100 text-amber-700",
-        actionText: "Riwayat Poin",
-      },
-      {
-        id: 2,
-        nama: "Rendi Wijaya",
-        level: "Nasabah Reguler",
-        levelColor: "bg-gray-200 text-gray-700",
-        avatar:
-          "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=128&auto=format&fit=crop",
-        deskripsiPref: "Melakukan setoran ",
-        boldText: "Kertas (5.2 kg)",
-        deskripsiSuf: " yang perlu verifikasi.",
-        tanggal: "23 Okt 2023",
-        waktu: "16:40 WIB",
-        status: "MENUNGGU",
-        statusColor: "bg-gray-200 text-gray-700",
-        actionText: "Verifikasi Sekarang",
-      },
-      {
-        id: 3,
-        nama: "Diana Putri",
-        level: "Nasabah Platinum",
-        levelColor: "bg-blue-100 text-blue-600",
-        avatar:
-          "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=128&auto=format&fit=crop",
-        deskripsiPref: "Gagal melakukan penarikan ",
-        boldText: "Saldo (Rp 200.000)",
-        deskripsiSuf: " - Verifikasi Bank Gagal.",
-        tanggal: "23 Okt 2023",
-        waktu: "14:15 WIB",
-        status: "GAGAL",
-        statusColor: "bg-rose-100 text-rose-600",
-        actionText: "Lihat Masalah",
-      },
-    ],
-    2: [
-      {
-        id: 4,
-        nama: "Budi Santoso",
-        level: "Nasabah Gold",
-        levelColor: "bg-amber-100 text-amber-800",
-        avatar:
-          "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=128&auto=format&fit=crop",
-        deskripsiPref: "Mendaftarkan setoran ",
-        boldText: "Plastik PET (12 kg)",
-        deskripsiSuf: " ke Bank Sampah.",
-        tanggal: "22 Okt 2023",
-        waktu: "11:05 WIB",
-        status: "BERHASIL",
-        statusColor: "bg-emerald-100 text-emerald-700",
-        actionText: "Detail Setoran",
-      },
-      {
-        id: 5,
-        nama: "Siti Rahma",
-        level: "Nasabah Reguler",
-        levelColor: "bg-gray-200 text-gray-700",
-        avatar:
-          "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?q=80&w=128&auto=format&fit=crop",
-        deskripsiPref: "Melakukan penarikan ",
-        boldText: "Saldo Rp 100.000",
-        deskripsiSuf: " via DANA.",
-        tanggal: "22 Okt 2023",
-        waktu: "09:30 WIB",
-        status: "PENUKARAN",
-        statusColor: "bg-amber-100 text-amber-700",
-        actionText: "Cek Transaksi",
-      },
-    ],
-    3: [
-      {
-        id: 6,
-        nama: "Ahmad Fauzi",
-        level: "Nasabah Platinum",
-        levelColor: "bg-blue-100 text-blue-600",
-        avatar:
-          "https://images.unsplash.com/photo-1522075469751-3a6694fb2f61?q=80&w=128&auto=format&fit=crop",
-        deskripsiPref: "Menyetorkan ",
-        boldText: "Minyak Jelantah (8 Liter)",
-        deskripsiSuf: ".",
-        tanggal: "21 Okt 2023",
-        waktu: "15:20 WIB",
-        status: "MENUNGGU",
-        statusColor: "bg-gray-200 text-gray-700",
-        actionText: "Verifikasi Sekarang",
-      },
-    ],
-  };
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSearch(searchInput.trim());
+      setCurrentPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
-  const currentActivities = allActivities[currentPage] || allActivities[1];
+  const requestFilters = useMemo<AktivitasFilters>(() => ({
+    periode: PERIODE_BY_TAB[activeTab],
+    page: currentPage,
+    limit: 10,
+    search,
+    status: filters.status,
+    tier: filters.tier,
+  }), [activeTab, currentPage, search, filters]);
 
-  // Logika langsung mengunduh berkas tanpa alert
-  const handleDownload = () => {
-    const dataToExport = currentActivities.map((act) => ({
-      Nama: act.nama,
-      Level: act.level,
-      Aktivitas: `${act.deskripsiPref}${act.boldText}${act.deskripsiSuf}`,
-      Tanggal: act.tanggal,
-      Waktu: act.waktu,
-      Status: act.status,
-    }));
+  const requestKey = `${JSON.stringify(requestFilters)}:${retryKey}`;
+  const activityData = requestResult?.key === requestKey ? requestResult.data : null;
+  const requestError = requestFailure?.key === requestKey ? requestFailure.message : "";
+  const error = requestError;
+  const isLoading = !activityData && !requestError;
 
-    const filename = `log-aktivitas-${selectedFormat.toLowerCase()}-${Date.now()}`;
+  useEffect(() => {
+    let active = true;
 
-    if (selectedFormat === "CSV") {
-      const headers = Object.keys(dataToExport[0]).join(",");
-      const rows = dataToExport
-        .map((row) =>
-          Object.values(row)
-            .map((value) => `"${value}"`)
-            .join(","),
-        )
-        .join("\n");
-      const csvContent =
-        "data:text/csv;charset=utf-8,\uFEFF" + `${headers}\n${rows}`;
-      const encodedUri = encodeURI(csvContent);
-      const link = document.createElement("a");
-      link.setAttribute("href", encodedUri);
-      link.setAttribute("download", `${filename}.csv`);
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    } else if (selectedFormat === "Excel") {
-      const headers = Object.keys(dataToExport[0])
-        .map((h) => `<th>${h}</th>`)
-        .join("");
-      const rows = dataToExport
-        .map(
-          (row) =>
-            `<tr>${Object.values(row)
-              .map((v) => `<td>${v}</td>`)
-              .join("")}</tr>`,
-        )
-        .join("");
-      const tableHTML = `<table><thead><tr>${headers}</tr></thead><tbody>${rows}</tbody></table>`;
-      const blob = new Blob([tableHTML], { type: "application/vnd.ms-excel" });
+    aktivitasService.get(requestFilters)
+      .then(({ data }) => {
+        if (active) {
+          setRequestResult({ key: requestKey, data });
+          setRequestFailure(null);
+        }
+      })
+      .catch((cause: Error) => {
+        if (active) {
+          setRequestFailure({
+            key: requestKey,
+            message: cause.message || "Gagal memuat aktivitas nasabah.",
+          });
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [requestFilters, requestKey]);
+
+  const currentActivities = useMemo(() => (activityData?.items ?? []).map((item: AktivitasItem) => {
+    const timestamp = formatTimestamp(item.occurred_at);
+    const description = item.status === "verifikasi"
+      ? "menunggu verifikasi"
+      : item.status === "berhasil"
+        ? `berhasil diverifikasi, ${item.total_poin} poin diberikan`
+        : "ditolak";
+    return {
+      id: item.setoran_id,
+      nasabahId: item.nasabah_id,
+      nama: item.nama,
+      level: item.tier === "platinum" ? "Platinum" : "Reguler",
+      levelColor: item.tier === "platinum"
+        ? "bg-violet-100 text-violet-700"
+        : "bg-gray-100 text-gray-600",
+      avatar: item.foto_url,
+      deskripsiPref: "Setoran ",
+      boldText: item.kode,
+      deskripsiSuf: ` ${description} (${item.total_berat} kg).`,
+      tanggal: timestamp.date,
+      waktu: timestamp.time,
+      status: item.status.toUpperCase(),
+      statusColor: item.status === "berhasil"
+        ? "bg-emerald-100 text-emerald-700"
+        : item.status === "ditolak"
+          ? "bg-red-100 text-red-700"
+          : "bg-amber-100 text-amber-700",
+      actionText: "Lihat setoran",
+    };
+  }), [activityData]);
+
+  const totalPages = activityData?.total_pages ?? 1;
+  const summary = activityData?.summary;
+
+  const handleDownload = async () => {
+    if (!activityData?.total || isExporting) return;
+    setIsExporting(true);
+    setExportError("");
+    try {
+      const rows = await aktivitasService.getAll(requestFilters);
+      if (rows.length === 0) {
+        setIsExportOpen(false);
+        return;
+      }
+      const dataToExport: Array<Record<string, string>> = rows.map((item) => {
+        const timestamp = formatTimestamp(item.occurred_at);
+        return {
+          Nama: item.nama,
+          Tier: item.tier.toUpperCase(),
+          Aktivitas: `Setoran ${item.kode} ${item.status === "verifikasi" ? "menunggu verifikasi" : item.status === "berhasil" ? `berhasil diverifikasi, ${item.total_poin} poin diberikan` : "ditolak"} (${item.total_berat} kg)`,
+          Tanggal: timestamp.date,
+          Waktu: timestamp.time,
+          Status: item.status.toUpperCase(),
+        };
+      });
+      const filename = `log-aktivitas-${Date.now()}`;
+      const headers = Object.keys(dataToExport[0]);
+      let blob: Blob;
+      let extension: string;
+
+      if (selectedFormat === "CSV") {
+        const csv = [
+          headers.map(csvValue).join(","),
+          ...dataToExport.map((row) => headers.map((header) => csvValue(String(row[header]))).join(",")),
+        ].join("\r\n");
+        blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
+        extension = "csv";
+      } else {
+        const table = `<table><thead><tr>${headers.map((header) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead><tbody>${dataToExport.map((row) => `<tr>${headers.map((header) => `<td>${escapeHtml(spreadsheetValue(String(row[header])))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+        if (selectedFormat === "Excel") {
+          blob = new Blob([`<html><meta charset="utf-8">${table}</html>`], { type: "application/vnd.ms-excel" });
+          extension = "xls";
+        } else {
+          const printWindow = window.open("", "_blank");
+          if (!printWindow) throw new Error("Izinkan pop-up browser untuk mencetak PDF.");
+          printWindow.document.write(`<html><head><title>${filename}</title><style>body{font-family:Arial,sans-serif;padding:24px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #ccc;padding:8px;text-align:left}th{background:#eee}</style></head><body><h1>Log Aktivitas Nasabah</h1>${table}</body></html>`);
+          printWindow.document.close();
+          printWindow.focus();
+          printWindow.print();
+          setIsExportOpen(false);
+          return;
+        }
+      }
+
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${filename}.xls`;
+      link.download = `${filename}.${extension}`;
       document.body.appendChild(link);
       link.click();
-      document.body.removeChild(link);
+      link.remove();
       URL.revokeObjectURL(url);
-    } else if (selectedFormat === "PDF") {
-      const content = dataToExport
-        .map(
-          (item) =>
-            `[${item.Tanggal} ${item.Waktu}] - ${item.Nama} (${item.Level})\nStatus: ${item.Status}\nAktivitas: ${item.Aktivitas}\n----------------------------------------`,
-        )
-        .join("\n\n");
-      const blob = new Blob([content], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${filename}.txt`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      setIsExportOpen(false);
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : "Gagal mengekspor aktivitas.");
+    } finally {
+      setIsExporting(false);
     }
-
-    setIsExportOpen(false);
   };
 
   return (
@@ -241,6 +251,8 @@ export default function AktivitasNasabahPage() {
             <input
               type="text"
               placeholder="Cari nasabah atau aktivitas..."
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
               className="w-full bg-gray-50 border border-gray-200 text-xs pl-9 pr-4 py-2.5 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#064e3b]/20"
             />
           </div>
@@ -252,7 +264,10 @@ export default function AktivitasNasabahPage() {
               {(["Hari Ini", "Minggu Ini", "Bulan Ini"] as const).map((tab) => (
                 <button
                   key={tab}
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => {
+                    setActiveTab(tab);
+                    setCurrentPage(1);
+                  }}
                   className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
                     activeTab === tab
                       ? "bg-white text-[#064e3b] font-bold shadow-xs"
@@ -266,7 +281,10 @@ export default function AktivitasNasabahPage() {
 
             {/* Tombol Filter Lanjutan */}
             <button
-              onClick={() => setIsFilterOpen(true)}
+              onClick={() => {
+                setDraftFilters(filters);
+                setIsFilterOpen(true);
+              }}
               className="flex items-center gap-1.5 bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 text-xs font-semibold px-3 py-2 rounded-xl transition-colors cursor-pointer"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -276,7 +294,9 @@ export default function AktivitasNasabahPage() {
             {/* Tombol Ekspor Log */}
             <button
               onClick={() => setIsExportOpen(true)}
-              className="flex items-center gap-1.5 bg-emerald-100/80 hover:bg-emerald-100 text-[#064e3b] text-xs font-bold px-3.5 py-2 rounded-xl transition-colors cursor-pointer"
+              disabled={isLoading || !activityData?.total || isExporting}
+              title={!activityData?.total ? "Data aktivitas belum tersedia" : undefined}
+              className="flex items-center gap-1.5 bg-emerald-100/80 hover:bg-emerald-100 text-[#064e3b] text-xs font-bold px-3.5 py-2 rounded-xl transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Ekspor Log</span>
@@ -284,71 +304,111 @@ export default function AktivitasNasabahPage() {
           </div>
         </div>
 
-        {/* Activity List Timeline Container (Beige Box) */}
-        <div className="bg-[#F8F4E8] rounded-xl border border-[#EBE3D0] divide-y divide-[#EBE3D0] transition-all">
-          {currentActivities.map((item) => (
-            <div
-              key={item.id}
-              className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative hover:bg-[#f4efe0]/60 transition-colors"
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={() => setRetryKey((key) => key + 1)}
+              className="font-bold underline"
             >
-              <div className="flex items-start gap-4">
-                <img
-                  src={item.avatar}
-                  alt={item.nama}
-                  className="w-11 h-11 rounded-full object-cover shrink-0 ring-2 ring-white"
-                />
+              Coba lagi
+            </button>
+          </div>
+        )}
 
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-gray-900">
-                      {item.nama}
-                    </h3>
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.levelColor}`}
-                    >
-                      {item.level}
-                    </span>
-                  </div>
+        {/* Activity List Timeline Container */}
+        <div className="bg-[#F8F4E8] rounded-xl border border-[#EBE3D0] divide-y divide-[#EBE3D0] transition-all">
+          {isLoading ? (
+            <div className="p-8 text-center text-xs font-medium text-gray-500">
+              Memuat aktivitas nasabah...
+            </div>
+          ) : error ? (
+            <div className="p-8 text-center text-xs font-medium text-gray-500">
+              Aktivitas belum dapat dimuat.
+            </div>
+          ) : currentActivities.length === 0 ? (
+            <div className="p-8 text-center text-xs font-medium text-gray-500">
+              Tidak ada aktivitas setoran pada periode dan filter ini.
+            </div>
+          ) : (
+            currentActivities.map((item) => (
+              <div
+                key={item.id}
+                className="p-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative hover:bg-[#f4efe0]/60 transition-colors"
+              >
+                <div className="flex items-start gap-4">
+                  {item.avatar ? (
+                    <Image
+                      src={item.avatar}
+                      alt={item.nama}
+                      width={44}
+                      height={44}
+                      className="w-11 h-11 rounded-full object-cover shrink-0 ring-2 ring-white"
+                      unoptimized
+                    />
+                  ) : (
+                    <div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold shrink-0 ring-2 ring-white">
+                      {item.nama.charAt(0).toUpperCase()}
+                    </div>
+                  )}
 
-                  <p className="text-xs text-gray-600 font-medium">
-                    {item.deskripsiPref}
-                    <span className="font-bold text-gray-900">
-                      {item.boldText}
-                    </span>
-                    {item.deskripsiSuf}
-                  </p>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-gray-900">
+                        {item.nama}
+                      </h3>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.levelColor}`}
+                      >
+                        {item.level}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center gap-4 text-[11px] text-gray-400 font-medium pt-0.5">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3 h-3" /> {item.tanggal}
-                    </span>
-                    <span className="flex items-center gap-1">
-                      <Clock className="w-3 h-3" /> {item.waktu}
-                    </span>
+                    <p className="text-xs text-gray-600 font-medium">
+                      {item.deskripsiPref}
+                      <span className="font-bold text-gray-900">
+                        {item.boldText}
+                      </span>
+                      {item.deskripsiSuf}
+                    </p>
+
+                    <div className="flex items-center gap-4 text-[11px] text-gray-400 font-medium pt-0.5">
+                      <span className="flex items-center gap-1">
+                        <Calendar className="w-3 h-3" /> {item.tanggal}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="w-3 h-3" /> {item.waktu}
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex md:flex-col items-center md:items-end justify-between w-full md:w-auto gap-2">
-                <span
-                  className={`text-[10px] font-extrabold tracking-wider px-2.5 py-1 rounded-md uppercase ${item.statusColor}`}
-                >
-                  • {item.status}
-                </span>
+                <div className="flex md:flex-col items-center md:items-end justify-between w-full md:w-auto gap-2">
+                  <span
+                    className={`text-[10px] font-extrabold tracking-wider px-2.5 py-1 rounded-md uppercase ${item.statusColor}`}
+                  >
+                    • {item.status}
+                  </span>
 
-                <button className="text-xs font-bold text-[#064e3b] hover:underline cursor-pointer">
-                  {item.actionText}
-                </button>
+                  <button
+                    onClick={() => router.push(`/setoran/detail/${item.id}`)}
+                    className="text-xs font-bold text-[#064e3b] hover:underline cursor-pointer"
+                  >
+                    {item.actionText}
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            ))
+          )}
         </div>
 
         {/* Interactive Pagination */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-2 text-xs font-medium text-gray-500">
           <span>
             Menampilkan halaman{" "}
-            <strong className="text-gray-900">{currentPage}</strong> dari 250
+            <strong className="text-gray-900">{currentPage}</strong> dari {totalPages}
+            {activityData ? ` · ${activityData.total} aktivitas` : ""}
           </span>
 
           <div className="flex items-center gap-1.5">
@@ -361,38 +421,10 @@ export default function AktivitasNasabahPage() {
               <ChevronLeft className="w-4 h-4" />
             </button>
 
-            {/* Page Buttons */}
-            {[1, 2, 3].map((page) => (
-              <button
-                key={page}
-                onClick={() => setCurrentPage(page)}
-                className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
-                  currentPage === page
-                    ? "bg-[#064e3b] text-white shadow-xs"
-                    : "border border-gray-200 text-gray-700 hover:bg-gray-50"
-                }`}
-              >
-                {page}
-              </button>
-            ))}
-
-            <span className="px-1 text-gray-400">...</span>
-
-            <button
-              onClick={() => setCurrentPage(250)}
-              className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold text-xs transition-all cursor-pointer ${
-                currentPage === 250
-                  ? "bg-[#064e3b] text-white shadow-xs"
-                  : "border border-gray-200 text-gray-700 hover:bg-gray-50"
-              }`}
-            >
-              250
-            </button>
-
             {/* Next Button */}
             <button
-              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, 250))}
-              disabled={currentPage === 250}
+              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+              disabled={currentPage === totalPages}
               className="w-8 h-8 rounded-xl border border-gray-200 flex items-center justify-center hover:bg-gray-50 disabled:opacity-40 disabled:cursor-not-allowed text-gray-600 transition-colors cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
@@ -401,7 +433,7 @@ export default function AktivitasNasabahPage() {
         </div>
       </div>
 
-      {/* 2. SUMMARY BOTTOM CARDS (4 STATS) */}
+      {/* Ringkasan aktivitas berdasarkan periode yang dipilih */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-2xl shadow-xs border border-gray-100 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
@@ -409,9 +441,11 @@ export default function AktivitasNasabahPage() {
           </div>
           <div>
             <p className="text-[11px] text-gray-400 font-semibold">
-              Total Setoran Hari Ini
+              Total Setoran {activeTab}
             </p>
-            <h4 className="text-base font-black text-gray-900">42 Setoran</h4>
+            <h4 className="text-base font-black text-gray-900">
+              {isLoading ? "…" : activityData ? (summary?.total_setoran ?? 0) : "-"}
+            </h4>
           </div>
         </div>
 
@@ -421,9 +455,11 @@ export default function AktivitasNasabahPage() {
           </div>
           <div>
             <p className="text-[11px] text-gray-400 font-semibold">
-              Nasabah Baru
+              Nasabah Baru {activeTab}
             </p>
-            <h4 className="text-base font-black text-gray-900">12 Orang</h4>
+            <h4 className="text-base font-black text-gray-900">
+              {isLoading ? "…" : activityData ? (summary?.nasabah_baru ?? 0) : "-"}
+            </h4>
           </div>
         </div>
 
@@ -435,7 +471,9 @@ export default function AktivitasNasabahPage() {
             <p className="text-[11px] text-gray-400 font-semibold">
               Butuh Verifikasi
             </p>
-            <h4 className="text-base font-black text-gray-900">8 Aktivitas</h4>
+            <h4 className="text-base font-black text-gray-900">
+              {isLoading ? "…" : activityData ? (summary?.butuh_verifikasi ?? 0) : "-"}
+            </h4>
           </div>
         </div>
 
@@ -445,14 +483,16 @@ export default function AktivitasNasabahPage() {
           </div>
           <div>
             <p className="text-[11px] text-gray-400 font-semibold">
-              Poin Terdistribusi
+              Poin Terdistribusi {activeTab}
             </p>
-            <h4 className="text-base font-black text-gray-900">24.5k Pts</h4>
+            <h4 className="text-base font-black text-gray-900">
+              {isLoading ? "…" : activityData ? (summary?.poin_terdistribusi ?? 0) : "-"}
+            </h4>
           </div>
         </div>
       </div>
 
-      {/* MODAL 1: EKSPOR LOG AKTIVITAS (Desain Sesuai Gambar + Unduh Langsung) */}
+      {/* MODAL 1: EKSPOR LOG AKTIVITAS */}
       {isExportOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative space-y-6 animate-in fade-in zoom-in duration-150">
@@ -468,6 +508,12 @@ export default function AktivitasNasabahPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {exportError && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                {exportError}
+              </p>
+            )}
 
             {/* Label Subtitle */}
             <div className="space-y-3">
@@ -514,7 +560,7 @@ export default function AktivitasNasabahPage() {
                         : "text-emerald-700"
                     }`}
                   />
-                  <span className="text-xs font-bold">Excel (.xlsx)</span>
+                  <span className="text-xs font-bold">Excel (.xls)</span>
                 </button>
 
                 {/* Opsi PDF */}
@@ -549,9 +595,10 @@ export default function AktivitasNasabahPage() {
               </button>
               <button
                 onClick={handleDownload}
-                className="w-full py-3 rounded-xl bg-[#064e3b] hover:bg-[#04382a] text-white font-bold text-xs shadow-md transition-colors cursor-pointer"
+                disabled={isExporting}
+                className="w-full py-3 rounded-xl bg-[#064e3b] hover:bg-[#04382a] text-white font-bold text-xs shadow-md transition-colors cursor-pointer disabled:opacity-50"
               >
-                Unduh Berkas
+                {isExporting ? "Memproses..." : "Unduh Berkas"}
               </button>
             </div>
           </div>
@@ -588,12 +635,18 @@ export default function AktivitasNasabahPage() {
                 <label className="block font-semibold text-gray-700 mb-1">
                   Status Aktivitas
                 </label>
-                <select className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-[#064e3b]/20">
+                <select
+                  value={draftFilters.status ?? ""}
+                  onChange={(event) => setDraftFilters((current) => ({
+                    ...current,
+                    status: event.target.value as StatusAktivitas | "",
+                  }))}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-[#064e3b]/20"
+                >
                   <option value="">Semua Status</option>
-                  <option value="PENUKARAN">PENUKARAN</option>
-                  <option value="MENUNGGU">MENUNGGU</option>
-                  <option value="GAGAL">GAGAL</option>
-                  <option value="BERHASIL">BERHASIL</option>
+                  <option value="verifikasi">Menunggu verifikasi</option>
+                  <option value="berhasil">Berhasil</option>
+                  <option value="ditolak">Ditolak</option>
                 </select>
               </div>
 
@@ -601,23 +654,39 @@ export default function AktivitasNasabahPage() {
                 <label className="block font-semibold text-gray-700 mb-1">
                   Kategori Nasabah
                 </label>
-                <select className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-[#064e3b]/20">
+                <select
+                  value={draftFilters.tier ?? ""}
+                  onChange={(event) => setDraftFilters((current) => ({
+                    ...current,
+                    tier: event.target.value as TierNasabah | "",
+                  }))}
+                  className="w-full bg-gray-50 border border-gray-200 rounded-xl p-2.5 focus:outline-none focus:ring-2 focus:ring-[#064e3b]/20"
+                >
                   <option value="">Semua Kategori</option>
-                  <option value="Platinum">Nasabah Platinum</option>
-                  <option value="Gold">Nasabah Gold</option>
-                  <option value="Reguler">Nasabah Reguler</option>
+                  <option value="platinum">Nasabah Platinum</option>
+                  <option value="reguler">Nasabah Reguler</option>
                 </select>
               </div>
 
               <div className="flex gap-2 pt-2">
                 <button
-                  onClick={() => setIsFilterOpen(false)}
+                  onClick={() => {
+                    const cleared = { status: "", tier: "" } as const;
+                    setDraftFilters(cleared);
+                    setFilters(cleared);
+                    setCurrentPage(1);
+                    setIsFilterOpen(false);
+                  }}
                   className="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold py-2.5 rounded-xl transition-colors cursor-pointer"
                 >
                   Reset
                 </button>
                 <button
-                  onClick={() => setIsFilterOpen(false)}
+                  onClick={() => {
+                    setFilters(draftFilters);
+                    setCurrentPage(1);
+                    setIsFilterOpen(false);
+                  }}
                   className="flex-1 bg-[#064e3b] hover:bg-[#04382a] text-white font-bold py-2.5 rounded-xl transition-colors cursor-pointer"
                 >
                   Terapkan Filter
