@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-const API = process.env.BACKEND_URL ?? "http://localhost:5000";
+const API = process.env.BACKEND_URL ?? "https://be-admin-nasabah-resik-4922d.containers.snapdeploy.app";
 
 const nextConfig: NextConfig = {
   async rewrites() {
