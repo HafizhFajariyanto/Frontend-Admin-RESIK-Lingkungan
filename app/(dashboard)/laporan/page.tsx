@@ -40,6 +40,7 @@ import {
   Cell,
 } from "recharts";
 import { api } from "@/lib/api";
+import { API_BASE } from "@/lib/backend";
 import { dashboardService } from "@/services/dashboard.service";
 import { formatNumberID, formatRupiah } from "@/lib/utils";
 import type { DashboardSummary } from "@/types/dashboard";
@@ -207,7 +208,7 @@ function OverviewTab({
     }
 
     try {
-      const response = await fetch(`/backend/laporan/export?${params.toString()}`, {
+      const response = await fetch(`${API_BASE}/laporan/export?${params.toString()}`, {
         credentials: "include",
       });
       if (!response.ok) {

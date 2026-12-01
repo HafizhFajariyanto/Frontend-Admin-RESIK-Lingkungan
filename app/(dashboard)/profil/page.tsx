@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { backendAssetUrl } from "@/lib/backend";
 import { formatTanggal, getInitials } from "@/lib/utils";
 
 type AdminProfileData = {
@@ -106,11 +107,6 @@ function createCroppedPhoto(
   });
 }
 
-function fotoProfilUrl(photo: string) {
-  if (/^(https?:|data:|blob:)/i.test(photo) || photo.startsWith("/")) return photo;
-  return `/uploads/${photo}`;
-}
-
 export default function ProfilAdminPage() {
   const [showOldPassword, setShowOldPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -164,7 +160,7 @@ export default function ProfilAdminPage() {
         setNama(data.nama || "");
         setEmail(data.email || "");
         setTelepon(data.telepon || "");
-        setAvatarSrc(data.foto_url ? fotoProfilUrl(data.foto_url) : "");
+        setAvatarSrc(backendAssetUrl(data.foto_url) ?? "");
         if (data.created_at) {
           setTanggalGabung(formatTanggal(data.created_at));
         }

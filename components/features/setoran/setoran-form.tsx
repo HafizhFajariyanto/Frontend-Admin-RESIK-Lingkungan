@@ -253,7 +253,7 @@ export default function TambahSetoranForm() {
       );
       if (imageFile) formData.append("bukti", imageFile); // nama field harus "bukti"
 
-      // BASE di api.ts sudah "/backend" dan rewrite menambah "/api", jadi cukup "/setoran"
+      // api() already targets the backend /api base path.
       const res = await api<{ kode?: string }>("/setoran", {
         method: "POST",
         body: formData,

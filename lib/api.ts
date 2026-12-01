@@ -1,4 +1,4 @@
-const BASE = "/backend";
+import { API_BASE } from "@/lib/backend";
 
 export class ApiError extends Error {
   status: number;
@@ -21,7 +21,7 @@ export async function api<T = unknown>(
 
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
+    res = await fetch(`${API_BASE}${path}`, {
       method,
       credentials: "include",
       // untuk FormData, browser mengisi Content-Type (beserta boundary) sendiri
@@ -37,7 +37,7 @@ export async function api<T = unknown>(
   if (!res.ok) {
     // sesi habis / token rusak: hapus cookie lalu balik ke login
     if (res.status === 401 && !path.startsWith("/auth/login") && typeof window !== "undefined") {
-      await fetch(`${BASE}/auth/logout`, { method: "POST", credentials: "include" }).catch(() => {});
+      await fetch(`${API_BASE}/auth/logout`, { method: "POST", credentials: "include" }).catch(() => {});
       window.location.href = "/login";
     }
     throw new ApiError(json?.message ?? "Terjadi kesalahan", res.status, json?.errors);

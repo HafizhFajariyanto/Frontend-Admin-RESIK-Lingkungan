@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { AlertCircle, Check, FileCheck2, X } from "lucide-react";
+import { fotoNasabahUrl } from "@/lib/utils";
 import type { NasabahCreated } from "@/services/nasabah-api.service";
 
 type Status = "aktif" | "nonaktif";
@@ -201,9 +202,9 @@ export function SuccessSaveModal({
       <div className="mt-4 rounded-xl bg-[#faf6ea] px-4 py-3">
         <div className="flex items-center gap-3 border-b border-[#eadfc2] pb-3">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#025E43] text-xs font-bold text-white">
-            {nasabah.foto_url ? (
+            {fotoNasabahUrl(nasabah.foto_url) ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={nasabah.foto_url} alt="" className="h-full w-full object-cover" />
+              <img src={fotoNasabahUrl(nasabah.foto_url) ?? ""} alt="" className="h-full w-full object-cover" />
             ) : (
               initials(nasabah.nama)
             )}

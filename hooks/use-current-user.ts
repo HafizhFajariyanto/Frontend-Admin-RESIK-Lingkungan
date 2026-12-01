@@ -3,15 +3,14 @@
 import { useEffect, useState } from "react";
 import { authService } from "@/services/auth.service";
 import { api } from "@/lib/api";
+import { backendAssetUrl } from "@/lib/backend";
 import type { User } from "@/types/user";
 
 let cache: User | null = null;
 let inflight: Promise<User> | null = null;
 
 function normalizePhotoUrl(photo: string | null | undefined) {
-  if (!photo) return null;
-  if (/^(https?:|data:|blob:)/i.test(photo) || photo.startsWith("/")) return photo;
-  return `/uploads/${photo}`;
+  return backendAssetUrl(photo);
 }
 
 export function getInitials(name: string) {

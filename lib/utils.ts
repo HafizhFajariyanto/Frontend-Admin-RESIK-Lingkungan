@@ -1,3 +1,5 @@
+import { backendAssetUrl } from "@/lib/backend";
+
 export type NumericValue = number | string | null | undefined;
 
 export function formatNumberID(value: NumericValue, maximumFractionDigits = 0) {
@@ -47,9 +49,7 @@ export function getInitials(name: string) {
 }
 
 export function fotoNasabahUrl(foto: string | null | undefined) {
-  if (!foto) return null;
-  if (foto.startsWith("/") || /^https?:\/\//i.test(foto)) return foto;
-  return `/uploads/${foto}`;
+  return backendAssetUrl(foto);
 }
 const BULAN: Record<string, string> = {
   Jan: "01", Feb: "02", Mar: "03", Apr: "04", Mei: "05", Jun: "06",

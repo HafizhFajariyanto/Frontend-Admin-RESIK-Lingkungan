@@ -20,6 +20,7 @@ import {
   ModalTolak,
 } from "@/components/features/setoran/modal-setoran";
 import { api } from "@/lib/api";
+import { backendAssetUrl } from "@/lib/backend";
 import {
   fotoNasabahUrl,
   formatBerat,
@@ -364,14 +365,14 @@ export default function DetailSetoranPage() {
               <div className="h-44 rounded-xl overflow-hidden bg-gray-50 border border-gray-100 flex flex-col items-center justify-center text-gray-300">
                 {data.bukti_timbangan ? (
                   <a
-                    href={`/uploads/${data.bukti_timbangan}`}
+                    href={backendAssetUrl(data.bukti_timbangan) ?? "#"}
                     target="_blank"
                     rel="noreferrer"
                     className="block h-full w-full"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
-                      src={`/uploads/${data.bukti_timbangan}`}
+                      src={backendAssetUrl(data.bukti_timbangan) ?? ""}
                       alt="Bukti timbangan"
                       className="h-full w-full object-cover"
                     />
